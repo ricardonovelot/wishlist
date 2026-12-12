@@ -1,0 +1,38 @@
+{
+  "settings": {
+    "title": "Lista de deseos",
+    "subtitle": "Ideas de regalo para cualquier ocasión: cumpleaños, Navidad o porque sí.",
+    "ownerName": "",
+    "interestsIntro": "Cosas que me gustan últimamente. No hace falta algo específico: cualquier cosa de estas categorías me hace feliz.",
+    "currency": "MXN",
+    "locale": "es-MX",
+    "firebaseProjectId": "",
+    "firebaseApiKey": ""
+  },
+  "items": [],
+  "interests": [
+    {
+      "id": "madera7k2p",
+      "title": "Utensilios de madera",
+      "emoji": "🥄",
+      "description": "Cucharas, palas, espátulas y tablas para picar. Que sean de buena madera y bien terminadas.",
+      "image": "",
+      "links": [
+        { "label": "Mercado Libre", "url": "https://listado.mercadolibre.com.mx/utensilios-de-madera" },
+        { "label": "Amazon", "url": "https://www.amazon.com.mx/s?k=utensilios+de+madera" },
+        { "label": "Etsy", "url": "https://www.etsy.com/search?q=utensilios+de+madera" }
+      ]
+    },
+    {
+      "id": "barro4m9xq",
+      "title": "Ollas de barro",
+      "emoji": "🏺",
+      "description": "Ollas, cazuelas y jarros de barro para cocinar. Importante: barro sin plomo.",
+      "image": "",
+      "links": [
+        { "label": "Mercado Libre", "url": "https://listado.mercadolibre.com.mx/ollas-de-barro-sin-plomo" },
+        { "label": "Amazon", "url": "https://www.amazon.com.mx/s?k=ollas+de+barro+sin+plomo" }
+      ]
+    }
+  ]
+}

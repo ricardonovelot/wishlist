@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lista de deseos</title>
+  <meta name="description" content="Ideas de regalo para cualquier ocasión.">
+  <meta property="og:title" content="Lista de deseos">
+  <meta property="og:description" content="Ideas de regalo para cualquier ocasión. Separa un regalo para que nadie más lo compre.">
+  <meta name="theme-color" content="#f6f1e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1916" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div id="ownerbar" class="ownerbar" hidden></div>
+  <div id="demo-flag" class="demo-flag" hidden>Modo demo · los cambios se guardan solo en este navegador</div>
+
+  <header class="hero">
+    <h1 id="title">Lista de deseos</h1>
+    <p id="subtitle" class="subtitle"></p>
+    <button class="btn ghost sm" data-action="share">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>
+      Compartir
+    </button>
+  </header>
+
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Secciones">
+    <button role="tab" data-tab="wishlist" aria-selected="true">Lista de deseos <span class="count" id="count-wishlist"></span></button>
+    <button role="tab" data-tab="interests" aria-selected="false">Intereses <span class="count" id="count-interests"></span></button>
+  </nav>
+
+  <main id="main">
+    <section id="panel-wishlist" role="tabpanel" aria-label="Lista de deseos">
+      <div id="toolbar" class="toolbar"></div>
+      <div id="mode-note"></div>
+      <div id="items" class="grid" aria-live="polite"></div>
+      <details id="archived" class="archived" hidden>
+        <summary>Recibidos / archivados (<span id="archived-count">0</span>)</summary>
+        <p class="tiny muted">Solo tú ves esta sección. Los invitados ya no ven estos artículos.</p>
+        <div id="archived-list"></div>
+      </details>
+    </section>
+
+    <section id="panel-interests" role="tabpanel" aria-label="Intereses" hidden>
+      <p id="interests-intro" class="intro"></p>
+      <div id="interests" class="grid"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="mode-switch"></span>
+    <a href="#admin" data-action="login">Administrar</a>
+  </footer>
+
+  <button id="fab" class="fab" data-action="add" aria-label="Agregar" hidden>
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+  </button>
+
+  <dialog id="dlg"></dialog>
+  <dialog id="dlg-confirm" class="small"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
