@@ -64,7 +64,8 @@ Pick shape (2–4 picks per item; one `top` is required, the others only when th
   "name": "Marca y modelo exactos",
   "store": "Tienda",
   "url": "https://...",      // a product page you opened and checked, not a search page
-  "price": 2900,             // price you saw on that page, in settings.currency; null if unknown
+  "price": 2900,             // price you saw on that page; null if unknown
+  "currency": "USD",         // only when the price is not in settings.currency (import shops)
   "why": "2–3 sentences: why this one, for the owner, and its trade-off.",
   "tags": ["Hecho en México", "Para toda la vida"],   // short, only if true
   "image": ""                // https image URL from the store, or ""
@@ -74,6 +75,13 @@ Pick shape (2–4 picks per item; one `top` is required, the others only when th
 Research shape: `{ "status": "pending" | "done", "requestedAt": "YYYY-MM-DD", "date": "YYYY-MM-DD",
 "summary": "How we chose, 2–4 sentences: what was compared and what mattered.", "sources": [{ "label", "url" }] }`.
 The owner marks an item `pending` from the site with «Pedir investigación a Claude».
+
+A pick may also be a place to look instead of one product: Facebook Marketplace, secondhand, a local market,
+an artisan fair. Then `url` is "" or a public page about the place, `price` is null unless you saw real prices,
+and `why` says exactly what to search for and what to check. The owner asked for these; use them when they fit
+(cast iron and wool age well secondhand; clay from markets needs a lead-free seal).
+
+Guests read `why` and `summary`: write them for anyone, in Spanish, without addressing the owner as «tú».
 
 ## Researching (“investiga Japan Donabe”, “investiga lo pendiente”)
 

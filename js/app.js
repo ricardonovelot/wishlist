@@ -85,23 +85,39 @@ function sortedPicks(x) {
   return [...(x.picks || [])].sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
 }
 
-/** Price used to sort: the owner's price, else the top pick, else the cheapest pick. */
+// A pick's price may be in another currency (an import shop); those never mix with the list's own.
+const listCur = () => S().currency || 'MXN';
+const pickCur = (p) => p.currency || listCur();
+const localPicks = (x) => (x.picks || []).filter((p) => isNum(p.price) && pickCur(p) === listCur());
+
+/** Price used to sort: the owner's price, else the top pick, else the cheapest pick (list currency only). */
 function priceOf(x) {
   if (isNum(x.price)) return x.price;
   const top = sortedPicks(x)[0];
-  if (top && isNum(top.price)) return top.price;
-  const ps = (x.picks || []).map((p) => p.price).filter(isNum);
+  if (top && isNum(top.price) && pickCur(top) === listCur()) return top.price;
+  const ps = localPicks(x).map((p) => p.price);
   return ps.length ? Math.min(...ps) : null;
 }
-const hasPrice = (x) => isNum(priceOf(x));
+const hasPrice = (x) => isNum(x.price) || (x.picks || []).some((p) => isNum(p.price));
 
+/** Card price: the owner's price, else the picks' range per currency ("$639 – $1,269" or "$3,289 · US$88 – US$240"). */
 function priceLabel(x) {
   if (isNum(x.price)) return fmtPrice(x.price);
-  const ps = (x.picks || []).map((p) => p.price).filter(isNum);
-  if (!ps.length) return '';
-  const min = Math.min(...ps);
-  const max = Math.max(...ps);
-  return min === max ? fmtPrice(min) : `${fmtPrice(min)} – ${fmtPrice(max)}`;
+  const byCur = new Map();
+  for (const p of x.picks || []) {
+    if (!isNum(p.price)) continue;
+    const c = pickCur(p);
+    byCur.set(c, [...(byCur.get(c) || []), p.price]);
+  }
+  const order = [...byCur.keys()].sort((a, b) => (a === listCur() ? -1 : b === listCur() ? 1 : 0));
+  return order
+    .map((c) => {
+      const ps = byCur.get(c);
+      const min = Math.min(...ps);
+      const max = Math.max(...ps);
+      return min === max ? fmtPrice(min, c) : `${fmtPrice(min, c)} – ${fmtPrice(max, c)}`;
+    })
+    .join(' · ');
 }
 
 const isPending = (x) => x.research?.status === 'pending';
@@ -118,6 +134,7 @@ function normalize(d) {
     for (const p of x.picks) {
       if (!TIERS[p.tier]) p.tier = 'alt';
       p.tags = Array.isArray(p.tags) ? p.tags : [];
+      p.currency = /^[A-Z]{3}$/.test(p.currency || '') ? p.currency : '';
     }
     if (x.research && typeof x.research !== 'object') x.research = null;
     if (x.price === '' || x.price === undefined) x.price = null;
@@ -129,11 +146,15 @@ function activeItems() {
   return state.data.items.filter((i) => !i.archived).map((it, idx) => ({ ...it, rank: idx + 1 }));
 }
 
-function fmtPrice(n) {
+function fmtPrice(n, cur = listCur()) {
+  if (cur !== listCur()) {
+    const num = new Intl.NumberFormat(S().locale || 'es-MX', { maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
+    return cur === 'USD' ? `US$${num}` : `${cur} ${num}`;
+  }
   try {
     return new Intl.NumberFormat(S().locale || 'es-MX', {
       style: 'currency',
-      currency: S().currency || 'MXN',
+      currency: cur,
       maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
     }).format(n);
   } catch {
@@ -631,7 +652,7 @@ function pickHtml(p) {
       <div class="pick-body">
         <span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span>
         <h4>${name}</h4>
-        <div class="pick-meta">${[isNum(p.price) ? `<strong>${fmtPrice(p.price)}</strong>` : '', esc(store)]
+        <div class="pick-meta">${[isNum(p.price) ? `<strong>${fmtPrice(p.price, pickCur(p))}</strong>` : '', esc(store)]
           .filter(Boolean)
           .join(' · ')}</div>
         ${p.why ? `<p>${esc(p.why)}</p>` : ''}
@@ -1181,13 +1202,16 @@ function pickEditHtml(p) {
         p.name,
       )}</span></summary>
       <div class="pick-edit-body">
-        <div class="row">
+        <div class="row row-3">
           <label>Tipo<select data-p="tier">${TIER_ORDER.map(
             (t) => `<option value="${t}" ${t === p.tier ? 'selected' : ''}>${TIERS[t]}</option>`,
           ).join('')}</select></label>
           <label>Precio<input data-p="price" type="number" min="0" step="any" inputmode="decimal" value="${
             isNum(p.price) ? p.price : ''
           }"></label>
+          <label>Moneda<input data-p="currency" maxlength="3" value="${esc(p.currency || '')}" placeholder="${esc(
+            listCur(),
+          )}"></label>
         </div>
         <label>Nombre<input data-p="name" maxlength="160" value="${v('name')}"></label>
         <div class="row">
@@ -1231,8 +1255,10 @@ function readPicks(form) {
     .map((el) => {
       const f = (k) => $(`[data-p=${k}]`, el).value.trim();
       const price = f('price') === '' ? null : Number(f('price'));
+      const cur = f('currency').toUpperCase();
       return {
         tier: TIERS[f('tier')] ? f('tier') : 'alt',
+        ...(/^[A-Z]{3}$/.test(cur) && cur !== listCur() ? { currency: cur } : {}),
         name: f('name'),
         store: f('store'),
         url: normUrl(f('url')),
