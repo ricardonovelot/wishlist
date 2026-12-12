@@ -24,8 +24,9 @@ El sitio lee y escribe en `wishlist-data` con una llave de GitHub guardada, ofus
 
 ### Para ti (el dueño)
 
-- Cada dispositivo pregunta una vez: «Voy a regalar algo» o «Soy el dueño». Elige **Soy el dueño** en tus dispositivos. Así los regalos separados quedan ocultos.
-- Para editar, entra en **Administrar** (abajo de la página) con tu contraseña. La primera vez, ahí mismo la creas. En modo editor:
+- Los visitantes entran como invitados y ven qué está separado. **Tú no:** en cada dispositivo tuyo, entra primero en **Administrar** con tu contraseña. Desde ahí ese dispositivo oculta los separados, aunque salgas del modo editor.
+- **Cuidado:** si abres la lista en un dispositivo o navegador nuevo sin entrar a «Administrar», verás los separados.
+- La primera vez, en **Administrar** creas tu contraseña. En modo editor:
   - **+** agrega un artículo o un interés.
   - **⠿** arrastra una tarjeta para cambiar la prioridad. También puedes escribir la prioridad en el formulario.
   - **✏️** edita, **✓** «ya lo tengo» (lo pasa a *Recibidos / archivados*), **🗑** elimina.
@@ -35,7 +36,7 @@ El sitio lee y escribe en `wishlist-data` con una llave de GitHub guardada, ofus
 
 ### Para los invitados
 
-Abren el enlace, eligen «Voy a regalar algo» y tocan **Lo regalo yo**. Pueden escribir su nombre (opcional). Los demás invitados ven «Separado por …». Cualquiera puede quitar un separado, con confirmación.
+Abren el enlace y tocan **Lo regalo yo**. Pueden escribir su nombre (opcional). Los demás invitados ven «Separado por …». Cualquiera puede quitar un separado, con confirmación.
 
 ## Configuración (una sola vez)
 

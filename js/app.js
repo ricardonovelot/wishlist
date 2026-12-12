@@ -62,7 +62,8 @@ const reservations = createReservations(store);
 const S = () => state.data.settings;
 const ownerName = () => (S().ownerName || '').trim();
 const ownerRef = () => ownerName() || 'el dueño de la lista';
-const isGuest = () => !state.owner && state.viewer === 'guest';
+// Everyone is a guest, except on devices where the owner signed in once (viewer = 'owner').
+const isGuest = () => !state.owner && state.viewer !== 'owner';
 const hasPrice = (i) => typeof i.price === 'number' && Number.isFinite(i.price);
 const canDragItems = () => state.owner && state.sort.key === 'priority' && state.sort.dir === 'asc';
 const findItem = (id) => state.data.items.find((i) => i.id === id);
@@ -467,13 +468,10 @@ function renderFooter() {
     el.innerHTML = '';
     return;
   }
-  if (state.viewer === 'guest')
-    el.innerHTML = `Estás en modo invitado. <button class="link" data-action="mode-owner">Soy ${esc(
-      ownerRef(),
-    )}</button> ·`;
-  else if (state.viewer === 'owner')
-    el.innerHTML = `Separados ocultos. <button class="link" data-action="mode-guest">Soy invitado</button> ·`;
-  else el.innerHTML = `<button class="link" data-action="welcome">Elegir modo</button> ·`;
+  el.innerHTML =
+    state.viewer === 'owner'
+      ? `Separados ocultos en este dispositivo. <button class="link" data-action="mode-guest">Ver como invitado</button> ·`
+      : '';
 }
 
 /* ------------------------------------------------------------------ drag & drop */
@@ -708,30 +706,6 @@ function setViewer(v) {
   state.reservations = new Map();
   renderAll();
   if (v === 'guest') refreshReservations();
-}
-
-function openWelcome() {
-  const who = ownerName();
-  openDialog(
-    `<div class="welcome">
-      <div class="welcome-emoji" aria-hidden="true">🎁</div>
-      <h2>¡Hola!</h2>
-      <p>Esta es una lista de ideas de regalo${who ? ` para <strong>${esc(who)}</strong>` : ''}. Si vas a regalar algo, puedes <strong>separarlo</strong> para que nadie más lo compre.</p>
-      <div class="stack">
-        <button class="btn primary block lg" data-choose="guest">${ic('gift')} Voy a regalar algo</button>
-        <button class="btn ghost block" data-choose="owner">Soy ${esc(ownerRef())}</button>
-      </div>
-      <p class="tiny muted">Si eres ${esc(ownerRef())}, elige el segundo botón: así no verás qué te van a regalar. Solo se pregunta una vez en cada dispositivo.</p>
-    </div>`,
-    { locked: true },
-  );
-  for (const b of $$('[data-choose]', dlg)) {
-    b.addEventListener('click', () => {
-      dlg.dataset.locked = '';
-      dlg.close();
-      setViewer(b.dataset.choose);
-    });
-  }
 }
 
 async function switchToGuest() {
@@ -1380,7 +1354,6 @@ function setTab(tab) {
 
 const ACTIONS = {
   share,
-  welcome: openWelcome,
   login: openLogin,
   logout,
   settings: openSettings,
@@ -1488,7 +1461,6 @@ async function boot() {
   renderAll();
   document.body.classList.add('ready');
   if (location.hash === '#admin' && !state.owner) openLogin();
-  else if (!state.owner && !state.viewer) openWelcome();
   refreshReservations();
 }
 
