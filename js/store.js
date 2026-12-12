@@ -1,22 +1,32 @@
-// Where the list lives: data/list.json in the GitHub repo.
-// - Visitors read the copy that GitHub Pages serves (no token, ~1 min behind).
-// - The owner reads and writes through the GitHub API with a fine-grained token.
-// - Demo mode (localhost + ?demo) keeps everything in localStorage, for testing.
+// Everything lives in the private repo DATA (see config.js), read and written
+// through the GitHub contents API with the key in keys.js.
+// - list.json: items, interests, settings (order of items = priority)
+// - reservations.json: guests' "separado" marks, base64-encoded so nobody reads them by accident
+// - images/: photos uploaded from the site
+// Demo mode (localhost + ?demo) keeps everything in localStorage instead.
+import { KEY } from './keys.js';
 import { b64EncodeUtf8, b64DecodeUtf8, sleep } from './util.js';
 
-export function createStore({ repo, demo }) {
-  if (demo) return createDemoStore(repo);
+function revealKey(key) {
+  if (!key || !key.k || !key.d) return null;
+  const k = Uint8Array.from(atob(key.k), (c) => c.charCodeAt(0));
+  const d = Uint8Array.from(atob(key.d), (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(d.map((b, i) => b ^ k[i % k.length]));
+}
 
-  let token = null;
+export function createStore({ data, demo }) {
+  if (demo) return createDemoStore();
+
+  const token = revealKey(KEY);
   const contents = (path) =>
-    `/repos/${repo.owner}/${repo.name}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+    `/repos/${data.owner}/${data.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
 
-  async function api(path, { method = 'GET', body } = {}) {
+  async function api(path, { method = 'GET', body, accept } = {}) {
     const res = await fetch('https://api.github.com' + path, {
       method,
       cache: 'no-store',
       headers: {
-        Accept: 'application/vnd.github+json',
+        Accept: accept || 'application/vnd.github+json',
         Authorization: 'Bearer ' + token,
         'X-GitHub-Api-Version': '2022-11-28',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -32,68 +42,107 @@ export function createStore({ repo, demo }) {
       }
       const err = new Error(msg);
       err.status = res.status;
+      err.rateLimited = res.headers.get('x-ratelimit-remaining') === '0';
       throw err;
     }
-    return res.status === 204 ? null : res.json();
+    return res.status === 204 ? null : res;
   }
+
+  async function getJson(path) {
+    const f = await (await api(`${contents(path)}?ref=${data.branch}`)).json();
+    return { text: b64DecodeUtf8(f.content), sha: f.sha };
+  }
+
+  async function putFile(path, contentB64, sha, message) {
+    const r = await (
+      await api(contents(path), {
+        method: 'PUT',
+        body: { message, content: contentB64, branch: data.branch, ...(sha ? { sha } : {}) },
+      })
+    ).json();
+    return r.content.sha;
+  }
+
+  const imageCache = new Map();
 
   return {
     demo: false,
-    setToken(t) {
-      token = t;
+    ready: !!token,
+    async loadList() {
+      const { text, sha } = await getJson(data.listPath);
+      return { data: JSON.parse(text), sha };
     },
-    async loadPublic() {
-      const res = await fetch(`${repo.dataPath}?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`No se pudo leer la lista (${res.status})`);
-      return { data: await res.json(), sha: null };
+    saveList(list, sha, message) {
+      return putFile(data.listPath, b64EncodeUtf8(JSON.stringify(list, null, 2) + '\n'), sha, message);
     },
-    async loadOwner() {
-      const f = await api(`${contents(repo.dataPath)}?ref=${repo.branch}`);
-      return { data: JSON.parse(b64DecodeUtf8(f.content)), sha: f.sha };
+    /** Returns { map: Map(itemId -> {by, at}), sha }. A missing file means nothing is reserved. */
+    async loadReservations() {
+      try {
+        const { text, sha } = await getJson(data.reservationsPath);
+        const j = JSON.parse(text);
+        const obj = j.d ? JSON.parse(b64DecodeUtf8(j.d)) : {};
+        return { map: new Map(Object.entries(obj)), sha };
+      } catch (e) {
+        if (e.status === 404) return { map: new Map(), sha: null };
+        throw e;
+      }
     },
-    async saveData(data, sha, message) {
-      const r = await api(contents(repo.dataPath), {
-        method: 'PUT',
-        body: {
-          message,
-          content: b64EncodeUtf8(JSON.stringify(data, null, 2) + '\n'),
-          sha,
-          branch: repo.branch,
-        },
-      });
-      return r.content.sha;
+    saveReservations(map, sha) {
+      const encoded = { v: 1, nota: 'Regalos separados. Codificado a propósito.', d: b64EncodeUtf8(JSON.stringify(Object.fromEntries(map))) };
+      return putFile(data.reservationsPath, b64EncodeUtf8(JSON.stringify(encoded) + '\n'), sha, 'Actualizar');
     },
-    /** Commits a JPEG to the repo and returns the path to store in the item. */
+    /** Commits a JPEG and returns the path to store in the item. */
     async uploadImage(path, base64) {
-      await api(contents(path), {
-        method: 'PUT',
-        body: { message: `Subir imagen ${path}`, content: base64, branch: repo.branch },
-      });
+      await putFile(path, base64, null, `Subir imagen ${path}`);
       return path;
     },
     async deleteFile(path, message) {
-      const f = await api(`${contents(path)}?ref=${repo.branch}`);
-      await api(contents(path), { method: 'DELETE', body: { message, sha: f.sha, branch: repo.branch } });
+      const f = await (await api(`${contents(path)}?ref=${data.branch}`)).json();
+      await api(contents(path), { method: 'DELETE', body: { message, sha: f.sha, branch: data.branch } });
+    },
+    /** The repo is private, so its images are fetched with the key and shown as blob URLs. */
+    imageUrl(path) {
+      if (!imageCache.has(path)) {
+        imageCache.set(
+          path,
+          api(`${contents(path)}?ref=${data.branch}`, { accept: 'application/vnd.github.raw' })
+            .then((r) => r.blob())
+            .then((b) => URL.createObjectURL(b))
+            .catch((e) => {
+              imageCache.delete(path);
+              throw e;
+            }),
+        );
+      }
+      return imageCache.get(path);
     },
   };
 }
 
-function createDemoStore(repo) {
-  const KEY = 'wl.demo.data';
-  async function load() {
-    const saved = localStorage.getItem(KEY);
-    if (saved) return { data: JSON.parse(saved), sha: 'demo' };
-    const res = await fetch(`${repo.dataPath}?t=${Date.now()}`, { cache: 'no-store' });
-    return { data: await res.json(), sha: 'demo' };
-  }
+function createDemoStore() {
+  const KEY_LIST = 'wl.demo.data';
+  const KEY_RES = 'wl.demo.res';
   return {
     demo: true,
-    setToken() {},
-    loadPublic: load,
-    loadOwner: load,
-    async saveData(data) {
-      await sleep(350);
-      localStorage.setItem(KEY, JSON.stringify(data));
+    ready: true,
+    async loadList() {
+      const saved = localStorage.getItem(KEY_LIST);
+      if (saved) return { data: JSON.parse(saved), sha: 'demo' };
+      const res = await fetch(`demo/list.json?t=${Date.now()}`, { cache: 'no-store' });
+      return { data: await res.json(), sha: 'demo' };
+    },
+    async saveList(list) {
+      await sleep(300);
+      localStorage.setItem(KEY_LIST, JSON.stringify(list));
+      return 'demo';
+    },
+    async loadReservations() {
+      await sleep(120);
+      return { map: new Map(Object.entries(JSON.parse(localStorage.getItem(KEY_RES) || '{}'))), sha: 'demo' };
+    },
+    async saveReservations(map) {
+      await sleep(200);
+      localStorage.setItem(KEY_RES, JSON.stringify(Object.fromEntries(map)));
       return 'demo';
     },
     async uploadImage(_path, _base64, dataUrl) {
@@ -101,5 +150,8 @@ function createDemoStore(repo) {
       return dataUrl;
     },
     async deleteFile() {},
+    async imageUrl(path) {
+      return path;
+    },
   };
 }

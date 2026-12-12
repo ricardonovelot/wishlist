@@ -77,3 +77,14 @@ export const LS = {
     localStorage.removeItem('wl.' + key);
   },
 };
+
+const bytesToB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const b64ToBytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+/** PBKDF2-SHA256 of a password. Pass salt and iter to check a password against a stored hash. */
+export async function hashPassword(password, saltB64 = null, iter = 310000) {
+  const salt = saltB64 ? b64ToBytes(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256);
+  return { salt: bytesToB64(salt), hash: bytesToB64(new Uint8Array(bits)), iter };
+}

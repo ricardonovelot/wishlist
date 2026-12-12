@@ -1,5 +1,5 @@
-import { REPO } from './config.js';
-import { $, $$, esc, normUrl, normImage, hostLabel, uid, today, LS } from './util.js';
+import { DATA } from './config.js';
+import { $, $$, esc, normUrl, normImage, hostLabel, uid, today, LS, hashPassword } from './util.js';
 import { createStore } from './store.js';
 import { createReservations } from './reservations.js';
 
@@ -14,8 +14,7 @@ const DEFAULT_SETTINGS = {
     'Cosas que me gustan últimamente. No hace falta algo específico: cualquier cosa de estas categorías me hace feliz.',
   currency: 'MXN',
   locale: 'es-MX',
-  firebaseProjectId: '',
-  firebaseApiKey: '',
+  ownerPass: null, // { salt, hash, iter }: PBKDF2 of the editor password
 };
 
 const CURRENCIES = ['MXN', 'USD', 'EUR', 'COP', 'ARS', 'CLP', 'PEN', 'GBP', 'CAD'];
@@ -48,22 +47,22 @@ const state = {
   sort: LS.get('sort', { key: 'priority', dir: 'asc' }),
   hideReserved: LS.get('hideReserved', false),
   viewer: LS.get('viewer', null), // 'guest' | 'owner' | null (not chosen yet)
-  owner: false, // true when signed in with a GitHub token (editor mode)
+  owner: false, // true after typing the editor password (editor mode)
   reservations: new Map(), // only filled in guest mode
   mine: new Set(LS.get('mine', [])), // reservations made from this device
   status: { kind: 'idle' },
   archivedOpen: false,
 };
 
-const store = createStore({ repo: REPO, demo: DEMO });
-let reservations = null;
+const store = createStore({ data: DATA, demo: DEMO });
+const reservations = createReservations(store);
 
 /* ------------------------------------------------------------------ helpers */
 
 const S = () => state.data.settings;
 const ownerName = () => (S().ownerName || '').trim();
 const ownerRef = () => ownerName() || 'el dueño de la lista';
-const isGuest = () => !state.owner && state.viewer === 'guest' && !!reservations;
+const isGuest = () => !state.owner && state.viewer === 'guest';
 const hasPrice = (i) => typeof i.price === 'number' && Number.isFinite(i.price);
 const canDragItems = () => state.owner && state.sort.key === 'priority' && state.sort.dir === 'asc';
 const findItem = (id) => state.data.items.find((i) => i.id === id);
@@ -103,16 +102,23 @@ function isNew(it) {
   return days >= 0 && days <= 21;
 }
 
-function rawUrl(path) {
-  return /^(https?:|data:)/.test(path)
-    ? ''
-    : `https://raw.githubusercontent.com/${REPO.owner}/${REPO.name}/${REPO.branch}/${path}`;
-}
-
 function imgHtml(src, ph) {
   const s = normImage(src);
   if (!s) return `<div class="ph" aria-hidden="true">${esc(ph)}</div>`;
-  return `<img src="${esc(s)}" data-raw="${esc(rawUrl(s))}" data-ph="${esc(ph)}" alt="" loading="lazy">`;
+  // Photos uploaded to the private data repo are loaded later by hydrateImages().
+  if (/^images\//.test(s)) return `<img data-gh="${esc(s)}" data-ph="${esc(ph)}" alt="">`;
+  return `<img src="${esc(s)}" data-ph="${esc(ph)}" alt="" loading="lazy">`;
+}
+
+function hydrateImages(root = document) {
+  for (const img of $$('img[data-gh]:not([src])', root)) {
+    store
+      .imageUrl(img.dataset.gh)
+      .then((url) => {
+        img.src = url;
+      })
+      .catch(() => img.dispatchEvent(new Event('error')));
+  }
 }
 
 function linksHtml(links) {
@@ -162,6 +168,7 @@ function openDialog(html, { locked = false, dismissable = false, onClose } = {})
   dlg.dataset.dismissable = dismissable ? '1' : '';
   dlg._onClose = onClose;
   dlg.showModal();
+  hydrateImages(dlg);
   const first = dlg.querySelector('[autofocus]');
   if (first) first.focus();
   return dlg;
@@ -217,6 +224,7 @@ function renderAll() {
   $('#fab').hidden = !state.owner;
   $('#fab').setAttribute('aria-label', state.tab === 'wishlist' ? 'Agregar artículo' : 'Agregar interés');
   $('#demo-flag').hidden = !DEMO;
+  hydrateImages();
 }
 
 function renderTabs() {
@@ -236,7 +244,7 @@ function renderOwnerBar() {
       <span class="ob-title">${ic('pencil')} Modo editor</span>
       <span id="save-status" class="status" role="status">${statusHtml()}</span>
       <span class="spacer"></span>
-      ${reservations ? `<button class="ob-btn" data-action="reveal">${ic('eye')}<span>Ver separados</span></button>` : ''}
+      <button class="ob-btn" data-action="reveal">${ic('eye')}<span>Ver separados</span></button>
       <button class="ob-btn" data-action="settings">${ic('sliders')}<span>Ajustes</span></button>
       <button class="ob-btn" data-action="logout">${ic('logout')}<span>Salir</span></button>
     </div>`;
@@ -303,15 +311,12 @@ function renderWishlist() {
   grid.innerHTML = list.length ? list.map(itemCard).join('') : emptyWishlistHtml(total);
   initSortable(grid, 'item');
   renderArchived();
+  hydrateImages(grid);
 }
 
 function modeNoteHtml() {
   if (state.owner) {
     const tips = [];
-    if (!reservations)
-      tips.push(
-        `<div class="note warn">${ic('gift')}<span>Falta conectar Firebase para que los invitados puedan separar regalos. <button class="link" data-action="settings">Abrir ajustes</button></span></div>`,
-      );
     if (state.data.items.some((i) => !i.archived))
       tips.push(
         canDragItems()
@@ -324,7 +329,7 @@ function modeNoteHtml() {
     return `<div class="note">${ic('gift')}<span><strong>Modo invitado.</strong> Ves qué regalos ya están separados. Toca «Lo regalo yo» para separar uno; ${esc(
       ownerRef(),
     )} no lo verá.</span></div>`;
-  if (reservations && state.viewer === 'owner')
+  if (state.viewer === 'owner')
     return `<div class="note muted">${ic('lock')}<span>Los regalos separados están ocultos en este dispositivo.</span></div>`;
   return '';
 }
@@ -437,6 +442,7 @@ function renderInterests() {
         state.owner ? `<button class="btn primary" data-action="add">${ic('plus')} Agregar un interés</button>` : ''
       }</div>`;
   initSortable(grid, 'interest');
+  hydrateImages(grid);
 }
 
 function interestCard(x) {
@@ -457,7 +463,7 @@ function interestCard(x) {
 
 function renderFooter() {
   const el = $('#mode-switch');
-  if (state.owner || !reservations) {
+  if (state.owner) {
     el.innerHTML = '';
     return;
   }
@@ -562,15 +568,15 @@ async function persist(ops) {
   const message = commitMessage(ops);
   try {
     try {
-      state.sha = await store.saveData(state.data, state.sha, message);
+      state.sha = await store.saveList(state.data, state.sha, message);
     } catch (e) {
       if (e.status !== 409 && e.status !== 422) throw e;
       // The file changed elsewhere (another device, or Claude). Re-apply our changes on top.
-      const fresh = await store.loadOwner();
+      const fresh = await store.loadList();
       const data = normalize(fresh.data);
       for (const o of [...ops, ...pendingOps]) o.fn(data);
       state.data = data;
-      state.sha = await store.saveData(state.data, fresh.sha, message);
+      state.sha = await store.saveList(state.data, fresh.sha, message);
       renderAll();
     }
     failedOps = [];
@@ -591,9 +597,10 @@ function retrySave() {
 
 function ghErrorText(e) {
   if (!navigator.onLine) return 'sin conexión';
-  if (e.status === 401) return 'el token no es válido o ya expiró';
-  if (e.status === 403) return 'el token no tiene permiso de escritura (Contents: Read and write)';
-  if (e.status === 404) return 'no se encontró el repositorio o el token no tiene acceso';
+  if (e.rateLimited) return 'demasiadas visitas en esta hora; intenta en un rato';
+  if (e.status === 401) return 'la llave de GitHub ya no es válida o expiró';
+  if (e.status === 403) return 'la llave de GitHub no tiene permiso de escritura';
+  if (e.status === 404) return 'la llave de GitHub no tiene acceso al repo de datos';
   return e.message || 'error desconocido';
 }
 
@@ -625,7 +632,7 @@ async function refreshReservations() {
     state.resError = null;
   } catch (e) {
     state.resError = e.message;
-    toast('No se pudo cargar qué regalos están separados.');
+    toast(`No se pudo cargar qué regalos están separados: ${ghErrorText(e)}`);
   }
   renderWishlist();
 }
@@ -663,7 +670,7 @@ function openReserve(id) {
       LS.set('mine', [...state.mine]);
       toast('¡Listo! Quedó separado a tu nombre.');
     } catch (err) {
-      toast(err.code === 'taken' ? 'Alguien acaba de separarlo. 😅' : `No se pudo separar: ${err.message}`);
+      toast(err.code === 'taken' ? 'Alguien acaba de separarlo. 😅' : `No se pudo separar: ${ghErrorText(err)}`);
     }
     dlg.close();
     refreshReservations();
@@ -690,7 +697,7 @@ async function releaseReservation(id) {
     LS.set('mine', [...state.mine]);
     toast('Ya está disponible otra vez.');
   } catch (e) {
-    toast(`No se pudo quitar: ${e.message}`);
+    toast(`No se pudo quitar: ${ghErrorText(e)}`);
   }
   refreshReservations();
 }
@@ -739,77 +746,102 @@ async function switchToGuest() {
   if (ok) setViewer('guest');
 }
 
-/* ------------------------------------------------------------------ owner: sign in */
+/* ------------------------------------------------------------------ owner: sign in with a password */
+
+// The password only opens the editor. Its PBKDF2 hash lives in list.json (settings.ownerPass).
+function isOwnerRemembered() {
+  const p = S().ownerPass;
+  return !!p && LS.get('ownerHash') === p.hash;
+}
+
+function enterOwnerMode() {
+  state.owner = true;
+  state.viewer = 'owner';
+  LS.set('viewer', 'owner');
+  state.reservations = new Map();
+  if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+  renderAll();
+}
 
 function openLogin() {
-  const repoUrl = `https://github.com/${REPO.owner}/${REPO.name}`;
+  const first = !S().ownerPass;
   openDialog(
-    `<form class="form" id="login-form">
-      <header><h2>Modo editor</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ic(
+    `<form class="form" id="login-form" novalidate>
+      <header><h2>${first ? 'Crea tu contraseña' : 'Modo editor'}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ic(
         'x',
       )}</button></header>
       ${
-        DEMO
-          ? '<p class="note">Modo demo: escribe cualquier cosa como token.</p>'
-          : `<p>Para editar la lista, pega un token de GitHub que pueda escribir en <a href="${repoUrl}" target="_blank" rel="noopener">${esc(
-              REPO.owner,
-            )}/${esc(REPO.name)}</a>. Se guarda solo en este dispositivo.</p>
-      <details class="howto"><summary>¿Cómo creo el token?</summary>
-        <ol>
-          <li>Abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained tokens → Generate new token</a>.</li>
-          <li>Nombre: <code>wishlist</code>. Expiration: la más larga que te deje.</li>
-          <li>Repository access: <em>Only select repositories</em> → <code>${esc(REPO.name)}</code>.</li>
-          <li>Permissions → Repository permissions → <em>Contents</em>: <strong>Read and write</strong>.</li>
-          <li>Generate token, cópialo y pégalo aquí.</li>
-        </ol>
-      </details>`
+        first
+          ? '<p>Es la primera vez. Elige la contraseña para editar la lista. Usa una que <strong>no</strong> uses en otro lado.</p>'
+          : '<p>Escribe tu contraseña para editar la lista.</p>'
       }
-      <label>Token
-        <input name="token" type="password" required autocomplete="off" spellcheck="false" placeholder="github_pat_…" autofocus>
+      <label>Contraseña
+        <input name="pw" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" autofocus>
       </label>
+      ${
+        first
+          ? '<label>Repite la contraseña<input name="pw2" type="password" autocomplete="new-password"></label>'
+          : ''
+      }
+      <label class="check"><input type="checkbox" name="remember" checked> Recordarme en este dispositivo</label>
       <p class="error" id="login-error" hidden></p>
       <footer>
         <button type="button" class="btn ghost" data-close>Cancelar</button>
-        <button class="btn primary" type="submit">Entrar</button>
+        <button class="btn primary" type="submit">${first ? 'Crear y entrar' : 'Entrar'}</button>
       </footer>
     </form>`,
   );
-  $('#login-form').addEventListener('submit', async (e) => {
+  const form = $('#login-form');
+  const errEl = $('#login-error');
+  const fail = (msg) => {
+    errEl.textContent = msg;
+    errEl.hidden = false;
+  };
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector('[type=submit]');
-    const errEl = $('#login-error');
-    const token = new FormData(e.target).get('token').trim();
-    btn.disabled = true;
-    btn.textContent = 'Verificando…';
+    const fd = new FormData(form);
+    const pw = String(fd.get('pw') || '');
+    const remember = fd.get('remember') === 'on';
+    const btn = form.querySelector('[type=submit]');
     errEl.hidden = true;
+    if (first) {
+      if (pw.length < 6) return fail('Usa al menos 6 caracteres.');
+      if (pw !== String(fd.get('pw2') || '')) return fail('Las contraseñas no coinciden.');
+    }
+    btn.disabled = true;
     try {
-      store.setToken(token);
-      const r = await store.loadOwner();
-      LS.set('token', token);
-      state.owner = true;
-      state.viewer = 'owner';
-      LS.set('viewer', 'owner');
-      state.data = normalize(r.data);
-      state.sha = r.sha;
-      state.reservations = new Map();
-      setupReservations();
-      if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+      if (first) {
+        const p = await hashPassword(pw);
+        if (remember) LS.set('ownerHash', p.hash);
+        dlg.close();
+        enterOwnerMode();
+        mutate((d) => {
+          d.settings.ownerPass = p;
+        }, 'Crear contraseña de editor');
+        toast('Contraseña creada. Ya estás en modo editor.');
+        return;
+      }
+      const p = S().ownerPass;
+      const h = await hashPassword(pw, p.salt, p.iter);
+      if (h.hash !== p.hash) {
+        btn.disabled = false;
+        return fail('Contraseña incorrecta.');
+      }
+      if (remember) LS.set('ownerHash', p.hash);
+      else LS.del('ownerHash');
       dlg.close();
-      renderAll();
+      enterOwnerMode();
       toast('Modo editor activado.');
     } catch (err) {
-      store.setToken(null);
-      errEl.textContent = `No se pudo entrar: ${ghErrorText(err)}.`;
-      errEl.hidden = false;
       btn.disabled = false;
-      btn.textContent = 'Entrar';
+      fail(`Algo falló: ${err.message}`);
     }
   });
 }
 
 async function logout() {
   if (pendingOps.length || saving) await flush();
-  LS.del('token');
+  LS.del('ownerHash');
   location.reload();
 }
 
@@ -872,6 +904,7 @@ function wireFormExtras(form, ph) {
   urlInput.addEventListener('change', () => {
     upload = null;
     preview.innerHTML = imgHtml(urlInput.value, ph);
+    hydrateImages(preview);
   });
   $('[data-upload]', form).addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -1107,9 +1140,9 @@ function openInterestForm(id) {
 
 function openSettings() {
   const s = S();
-  const repoUrl = `https://github.com/${REPO.owner}/${REPO.name}`;
+  const repoUrl = `https://github.com/${DATA.owner}/${DATA.repo}`;
   openDialog(
-    `<form class="form" id="settings-form">
+    `<form class="form" id="settings-form" novalidate>
       <header><h2>Ajustes</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ic(
         'x',
       )}</button></header>
@@ -1127,21 +1160,17 @@ function openSettings() {
         s.interestsIntro,
       )}</textarea></label>
       <fieldset>
-        <legend>Firebase (para separar regalos)</legend>
-        <p class="tiny muted">Los regalos separados se guardan en Firebase, fuera de GitHub, para que no los veas por accidente. La guía está en el README del repositorio.</p>
+        <legend>Cambiar contraseña de editor</legend>
         <div class="row">
-          <label>Project ID<input name="firebaseProjectId" maxlength="60" spellcheck="false" value="${esc(
-            s.firebaseProjectId,
-          )}" placeholder="mi-wishlist-1234"></label>
-          <label>Web API key (opcional)<input name="firebaseApiKey" maxlength="80" spellcheck="false" value="${esc(
-            s.firebaseApiKey,
-          )}" placeholder="AIza…"></label>
+          <label>Nueva contraseña<input name="pw" type="password" autocomplete="new-password"></label>
+          <label>Repítela<input name="pw2" type="password" autocomplete="new-password"></label>
         </div>
-        <div class="row-btns"><button type="button" class="btn ghost sm" data-test-firebase>Probar conexión</button><span class="tiny" data-test-result></span></div>
+        <p class="tiny muted">Déjalo vacío para no cambiarla.</p>
       </fieldset>
-      <p class="tiny muted">Datos en <a href="${repoUrl}/blob/${REPO.branch}/${REPO.dataPath}" target="_blank" rel="noopener">${esc(
-        REPO.dataPath,
-      )}</a> · <a href="${repoUrl}/commits/${REPO.branch}/${REPO.dataPath}" target="_blank" rel="noopener">historial de cambios</a></p>
+      <p class="error" id="form-error" hidden></p>
+      <p class="tiny muted">Los datos están en el repo privado <a href="${repoUrl}" target="_blank" rel="noopener">${esc(
+        DATA.owner,
+      )}/${esc(DATA.repo)}</a> · <a href="${repoUrl}/commits/${DATA.branch}" target="_blank" rel="noopener">historial de cambios</a></p>
       <footer>
         <button type="button" class="btn ghost" data-close>Cancelar</button>
         <button class="btn primary" type="submit">Guardar</button>
@@ -1149,41 +1178,24 @@ function openSettings() {
     </form>`,
   );
   const form = $('#settings-form');
-  $('[data-test-firebase]', form).addEventListener('click', async () => {
-    const out = $('[data-test-result]', form);
-    const fd = new FormData(form);
-    const r = createReservations({
-      projectId: String(fd.get('firebaseProjectId')).trim(),
-      apiKey: String(fd.get('firebaseApiKey')).trim(),
-      demo: DEMO,
-    });
-    if (!r) {
-      out.textContent = 'Escribe el Project ID.';
-      return;
-    }
-    out.textContent = 'Probando…';
-    try {
-      await r.ping();
-      out.textContent = '✓ Conexión correcta';
-    } catch (e) {
-      out.textContent =
-        e.status === 403
-          ? '✗ Permiso denegado: revisa que publicaste las reglas de Firestore.'
-          : e.status === 404
-            ? '✗ No existe la base de datos: crea Firestore en el proyecto.'
-            : `✗ ${e.message}`;
-    }
-  });
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
     const next = {};
-    for (const k of ['title', 'subtitle', 'ownerName', 'currency', 'interestsIntro', 'firebaseProjectId', 'firebaseApiKey'])
+    for (const k of ['title', 'subtitle', 'ownerName', 'currency', 'interestsIntro'])
       next[k] = String(fd.get(k) ?? '').trim();
+    const pw = String(fd.get('pw') || '');
+    let message = 'Cambiar ajustes';
+    if (pw) {
+      if (pw.length < 6) return showFormError('La contraseña nueva necesita al menos 6 caracteres.');
+      if (pw !== String(fd.get('pw2') || '')) return showFormError('Las contraseñas no coinciden.');
+      next.ownerPass = await hashPassword(pw);
+      LS.set('ownerHash', next.ownerPass.hash);
+      message = 'Cambiar ajustes y contraseña';
+    }
     dlg.close();
-    mutate((d) => Object.assign(d.settings, next), 'Cambiar ajustes');
-    setupReservations();
-    renderAll();
+    mutate((d) => Object.assign(d.settings, next), message);
+    if (pw) toast('Contraseña cambiada.');
   });
 }
 
@@ -1231,7 +1243,7 @@ async function deleteItem(id) {
   }, `Eliminar: ${it.title}`);
   cleanupImage(it.image);
   // Clear a possible "separado" mark without reading it, so nothing is revealed.
-  if (reservations) reservations.release(id).catch(() => {});
+  reservations.release(id).catch(() => {});
 }
 
 async function deleteInterest(id) {
@@ -1359,14 +1371,6 @@ async function share() {
   }
 }
 
-function setupReservations() {
-  reservations = createReservations({
-    projectId: (S().firebaseProjectId || '').trim(),
-    apiKey: (S().firebaseApiKey || '').trim(),
-    demo: DEMO,
-  });
-}
-
 function setTab(tab) {
   state.tab = tab;
   LS.set('tab', tab);
@@ -1436,17 +1440,12 @@ function bindEvents() {
   $('#archived').addEventListener('toggle', (e) => {
     state.archivedOpen = e.target.open;
   });
-  // Broken image: try the raw GitHub copy (new uploads appear there first), then show a placeholder.
+  // Broken image: show the placeholder instead.
   document.addEventListener(
     'error',
     (e) => {
       const img = e.target;
-      if (!(img instanceof HTMLImageElement)) return;
-      if (img.dataset.raw && !img.dataset.triedRaw) {
-        img.dataset.triedRaw = '1';
-        img.src = img.dataset.raw;
-        return;
-      }
+      if (!(img instanceof HTMLImageElement) || !img.isConnected) return;
       const ph = document.createElement('div');
       ph.className = 'ph';
       ph.textContent = img.dataset.ph || '🎁';
@@ -1457,9 +1456,10 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refreshReservations();
   });
+  // All visitors share one GitHub key (5,000 requests per hour), so check only every 3 minutes.
   setInterval(() => {
     if (document.visibilityState === 'visible') refreshReservations();
-  }, 60_000);
+  }, 180_000);
   window.addEventListener('hashchange', () => {
     if (location.hash === '#admin' && !state.owner) openLogin();
   });
@@ -1469,38 +1469,26 @@ function bindEvents() {
 
 async function boot() {
   bindEvents();
-  const token = LS.get('token');
+  const stop = (html) => {
+    $('#main').innerHTML = `<div class="empty">${html}</div>`;
+    document.body.classList.add('ready');
+  };
+  if (!store.ready) return stop('<p>🎁 La lista se está preparando. Vuelve en un rato.</p>');
   try {
-    if (token) {
-      store.setToken(token);
-      try {
-        const r = await store.loadOwner();
-        state.data = normalize(r.data);
-        state.sha = r.sha;
-        state.owner = true;
-        state.viewer = 'owner';
-      } catch (e) {
-        if (![401, 403, 404].includes(e.status)) throw e;
-        LS.del('token');
-        store.setToken(null);
-        toast('Tu sesión de editor ya no es válida. Entra otra vez.');
-      }
-    }
-    if (!state.owner) {
-      const r = await store.loadPublic();
-      state.data = normalize(r.data);
-    }
+    const r = await store.loadList();
+    state.data = normalize(r.data);
+    state.sha = r.sha;
   } catch (e) {
-    $('#main').innerHTML = `<div class="empty">No se pudo cargar la lista. Intenta de nuevo en un momento.<br><small>${esc(
-      e.message,
-    )}</small></div>`;
-    return;
+    return stop(`<p>No se pudo cargar la lista: ${esc(ghErrorText(e))}.</p><p><small>Intenta de nuevo en un momento.</small></p>`);
   }
-  setupReservations();
+  if (isOwnerRemembered()) {
+    state.owner = true;
+    state.viewer = 'owner';
+  }
   renderAll();
   document.body.classList.add('ready');
   if (location.hash === '#admin' && !state.owner) openLogin();
-  else if (!state.owner && !state.viewer && reservations) openWelcome();
+  else if (!state.owner && !state.viewer) openWelcome();
   refreshReservations();
 }
 

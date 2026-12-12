@@ -1,7 +1,13 @@
-// Repositorio donde vive la lista. El modo editor guarda los cambios aquí.
-export const REPO = {
+// Repositorio privado donde viven la lista, las fotos y los regalos separados.
+// El sitio lee y escribe ahí con la llave de js/keys.js.
+export const DATA = {
   owner: 'ricardonovelot',
-  name: 'wishlist',
+  repo: 'wishlist-data',
   branch: 'main',
-  dataPath: 'data/list.json',
+  listPath: 'list.json',
+  reservationsPath: 'reservations.json',
 };
+
+// Enlace para crear la llave con el formulario de GitHub ya lleno.
+export const TOKEN_URL =
+  'https://github.com/settings/personal-access-tokens/new?name=wishlist-llave&description=Llave%20del%20sitio%20de%20la%20lista%20de%20deseos&target_name=ricardonovelot&expires_in=none&contents=write';
