@@ -65,6 +65,7 @@ const reservations = createReservations(store);
 const S = () => state.data.settings;
 const ownerName = () => (S().ownerName || '').trim();
 const ownerRef = () => ownerName() || 'el dueño de la lista';
+const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // Everyone is a guest, except on devices where the owner signed in once (viewer = 'owner').
 const isGuest = () => !state.owner && state.viewer !== 'owner';
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -877,7 +878,7 @@ function openReserve(id) {
         'x',
       )}</button></header>
       <p>Vas a separar <strong>${esc(it.title)}</strong>. Los demás invitados lo verán como separado para no repetir el regalo. ${esc(
-        ownerRef(),
+        capFirst(ownerRef()),
       )} no lo verá.</p>
       <label>Tu nombre (opcional)
         <input name="by" maxlength="60" autocomplete="name" value="${esc(LS.get('myName', ''))}" placeholder="Así los demás saben quién lo tiene">
