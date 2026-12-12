@@ -51,7 +51,10 @@ The site labels them apart, so never mix them:
 - `picks` = options **Claude researched**. Shown as «Picks · investigado con IA», with how they were chosen.
 
 When the owner gives only a link: create the item from that page (title, price as shown, image URL if there is one)
-and put the link in `links`. Do not add picks unless he asks.
+and put the link in `links`. Do not add picks unless the owner asks.
+Clean the URL first: drop tracking and list parameters (Amazon: keep only `https://www.amazon.com.mx/dp/<ASIN>`).
+Claude's browser cannot open amazon.com.mx: for an Amazon link, ask the owner what the product is, and leave `price` null
+unless they give it.
 
 Pick shape (2–4 picks per item; one `top` is required, the others only when they add a real choice):
 
@@ -62,7 +65,7 @@ Pick shape (2–4 picks per item; one `top` is required, the others only when th
   "store": "Tienda",
   "url": "https://...",      // a product page you opened and checked, not a search page
   "price": 2900,             // price you saw on that page, in settings.currency; null if unknown
-  "why": "2–3 sentences: why this one, for him, and its trade-off.",
+  "why": "2–3 sentences: why this one, for the owner, and its trade-off.",
   "tags": ["Hecho en México", "Para toda la vida"],   // short, only if true
   "image": ""                // https image URL from the store, or ""
 }
@@ -76,15 +79,15 @@ The owner marks an item `pending` from the site with «Pedir investigación a Cl
 
 Aim for Wirecutter quality: picks a careful expert would stand behind, for this owner.
 
-1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` (what he wants it for).
+1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` (what the owner wants it for).
    «Lo pendiente» = items and interests with `research.status == "pending"`. A new name = create the item first.
-2. Research for real: expert reviews and long-term tests, makers, owner forums, and stores in his region.
+2. Research for real: expert reviews and long-term tests, makers, owner forums, and stores in the owner's region.
    Compare several candidates before choosing. Weigh what `perfil.md` says; respect «Confirmado», use «Por confirmar» with care.
 3. Open every pick's product page. Check that it is in stock and copy the price you see. Never invent or guess a price.
 4. Write the picks and `research` (`status: "done"`, `date`, `summary`, `sources`). Keep the owner's `links` as they are.
 5. Commit `Investigar: <título>` and push. Tell the owner the top pick and why, in a few lines.
-6. Update `perfil.md` with what you learned: what he says he wants or dislikes, picks he keeps or removes.
-   Something he says as a rule goes in «Confirmado»; your inferences go in «Por confirmar». Date each line.
+6. Update `perfil.md` with what you learned: what the owner says they want or dislike, picks they keep or remove.
+   Something they say as a rule goes in «Confirmado»; your inferences go in «Por confirmar». Date each line.
    Commit it with the research.
 
 ## Do not
