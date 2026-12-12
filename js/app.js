@@ -40,6 +40,7 @@ const ICONS = {
   user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   sparkle: '<path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
 };
 const ic = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
@@ -139,6 +140,10 @@ function normalize(d) {
       p.links = Array.isArray(p.links) ? p.links.filter((l) => l && l.url) : [];
     }
     if (x.research && typeof x.research !== 'object') x.research = null;
+    if (x.research)
+      x.research.guide = Array.isArray(x.research.guide)
+        ? x.research.guide.filter((g) => g && typeof g.q === 'string' && typeof g.a === 'string' && g.q && g.a)
+        : [];
     if (x.price === '' || x.price === undefined) x.price = null;
   }
   return d;
@@ -467,7 +472,7 @@ function cardSources(x, kind) {
   if (isPending(x)) {
     parts.push(
       `<div class="pending">${ic('search')} ${
-        state.owner ? 'Investigación pendiente' : 'Buscando las mejores opciones…'
+        state.owner ? 'Investigación pendiente' : 'La IA está investigando opciones…'
       }</div>`,
     );
   }
@@ -614,13 +619,14 @@ function openDetail(kind, id) {
             </section>`
           : ''
       }
+      ${guideHtml(x)}
       ${x.picks.length ? picksHtml(x) : ''}
       ${
         isPending(x)
           ? `<section class="detail-sec"><div class="pending">${ic('search')} ${
               state.owner
                 ? 'Investigación pendiente. Dile a Claude: «investiga lo pendiente».'
-                : 'Todavía estoy buscando las mejores opciones.'
+                : 'La IA está investigando las mejores opciones. Vuelve a revisar pronto.'
             }</div></section>`
           : ''
       }
@@ -683,6 +689,16 @@ function pickLinksHtml(p) {
         )} ${ic('ext')}</a>`,
     )
     .join('')}</div>`;
+}
+
+/** Short answers for guests who don't know the terms, e.g. «¿Curado o esmaltado?». */
+function guideHtml(x) {
+  const g = x.research?.guide || [];
+  if (!g.length) return '';
+  return `<section class="detail-sec guide">
+      <h3>${ic('info')} Para entender las opciones</h3>
+      <dl>${g.map((e) => `<div><dt>${esc(e.q)}</dt><dd>${esc(e.a)}</dd></div>`).join('')}</dl>
+    </section>`;
 }
 
 function researchHtml(x) {

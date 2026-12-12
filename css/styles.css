@@ -372,6 +372,10 @@ dialog.wide { width: min(760px, calc(100vw - 24px)); }
 .pick-meta strong { color: var(--accent); font-variant-numeric: tabular-nums; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .tag { font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.guide { background: var(--surface-2); border-radius: 14px; padding: 14px 16px; }
+.guide dl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.guide dt { font-weight: 650; font-size: 0.93rem; }
+.guide dd { margin: 2px 0 0; font-size: 0.92rem; text-wrap: pretty; white-space: pre-line; }
 .research { border-top: 1px solid var(--line); padding-top: 16px; }
 .research p { margin: 0; font-size: 0.93rem; text-wrap: pretty; }
 .research details summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }

@@ -75,7 +75,13 @@ Pick shape (2–4 picks per item; one `top` is required, the others only when th
 ```
 
 Research shape: `{ "status": "pending" | "done", "requestedAt": "YYYY-MM-DD", "date": "YYYY-MM-DD",
-"summary": "How we chose, 2–4 sentences: what was compared and what mattered.", "sources": [{ "label", "url" }] }`.
+"summary": "How we chose, 2–4 sentences: what was compared and what mattered.", "sources": [{ "label", "url" }],
+"guide": [{ "q": "¿Curado o esmaltado?", "a": "Curado: …\nEsmaltado: …" }] }`.
+
+`guide` is «Para entender las opciones», shown above the picks. Add it whenever the picks differ by something a
+guest who knows nothing would not understand (curado/esmaltado, 86 % vs 100 % merino, g/m², nylon/steel strings,
+regular/wide mouth, sizes). 1–3 questions; each answer 1–2 short sentences, one option per line (`\n`). The owner
+asked for this for every product.
 The owner marks an item `pending` from the site with «Pedir investigación a Claude».
 
 A pick may also be a place to look instead of one product: Facebook Marketplace, secondhand, a local market,
