@@ -102,6 +102,9 @@ Aim for Wirecutter quality: picks a careful expert would stand behind, for this 
 6. Update `perfil.md` with what you learned: what the owner says they want or dislike, picks they keep or remove.
    Something they say as a rule goes in «Confirmado»; your inferences go in «Por confirmar». Date each line.
    Commit it with the research.
+   Do this also outside a research: the owner often gives context in passing (sizes, home, habits, a material they
+   dislike, why they like a store). Write each detail to `perfil.md` right away, and check whether it changes picks
+   that are already published (for example a bed size makes a blanket too small).
 
 ## Do not
 
