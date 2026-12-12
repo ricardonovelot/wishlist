@@ -135,6 +135,7 @@ function normalize(d) {
       if (!TIERS[p.tier]) p.tier = 'alt';
       p.tags = Array.isArray(p.tags) ? p.tags : [];
       p.currency = /^[A-Z]{3}$/.test(p.currency || '') ? p.currency : '';
+      p.links = Array.isArray(p.links) ? p.links.filter((l) => l && l.url) : [];
     }
     if (x.research && typeof x.research !== 'object') x.research = null;
     if (x.price === '' || x.price === undefined) x.price = null;
@@ -664,8 +665,23 @@ function pickHtml(p) {
               )} ${ic('ext')}</a>`
             : ''
         }
+        ${pickLinksHtml(p)}
       </div>
     </article>`;
+}
+
+/** Extra labeled links of a pick, e.g. one per cut («Hombre», «Mujer»). */
+function pickLinksHtml(p) {
+  const ls = (p.links || []).map((l) => ({ label: (l.label || '').trim(), url: normUrl(l.url) })).filter((l) => l.url);
+  if (!ls.length) return '';
+  return `<div class="row-btns">${ls
+    .map(
+      (l) =>
+        `<a class="btn ghost sm" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(
+          l.label || hostLabel(l.url),
+        )} ${ic('ext')}</a>`,
+    )
+    .join('')}</div>`;
 }
 
 function researchHtml(x) {
@@ -1223,6 +1239,7 @@ function pickEditHtml(p) {
           <label>Etiquetas (con comas)<input data-p="tags" value="${esc((p.tags || []).join(', '))}"></label>
           <label>Imagen (URL)<input data-p="image" inputmode="url" value="${v('image')}"></label>
         </div>
+        <input type="hidden" data-p="links" value="${esc(JSON.stringify(p.links || []))}">
         <button type="button" class="btn ghost sm" data-del-pick>${ic('trash')} Quitar este pick</button>
       </div>
     </details>`;
@@ -1256,6 +1273,12 @@ function readPicks(form) {
       const f = (k) => $(`[data-p=${k}]`, el).value.trim();
       const price = f('price') === '' ? null : Number(f('price'));
       const cur = f('currency').toUpperCase();
+      let links = [];
+      try {
+        links = JSON.parse($('[data-p=links]', el)?.value || '[]');
+      } catch {
+        links = [];
+      }
       return {
         tier: TIERS[f('tier')] ? f('tier') : 'alt',
         ...(/^[A-Z]{3}$/.test(cur) && cur !== listCur() ? { currency: cur } : {}),
@@ -1269,6 +1292,7 @@ function readPicks(form) {
           .map((t) => t.trim())
           .filter(Boolean),
         image: normImage(f('image')),
+        ...(Array.isArray(links) && links.length ? { links } : {}),
       };
     })
     .filter((p) => p.name);

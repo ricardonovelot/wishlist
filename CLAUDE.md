@@ -5,7 +5,8 @@ Live at https://ricardonovelot.github.io/wishlist/
 
 All content lives in the **private** repo `ricardonovelot/wishlist-data`:
 `list.json` (items, interests, settings), `images/`, `reservations.json` (guests' reservations),
-`perfil.md` (what Claude has learned about the owner's taste; read it before every research).
+`perfil.md` (what Claude has learned about the owner's taste; read it before every research),
+`investigaciones.md` (long research notes; the site does not show it).
 The site reads and writes it with a fine-grained token stored obfuscated in `js/keys.js`
 (made by `scripts/setup-key.mjs`, which the owner runs). Low security on purpose; the owner chose this.
 
@@ -68,7 +69,8 @@ Pick shape (2–4 picks per item; one `top` is required, the others only when th
   "currency": "USD",         // only when the price is not in settings.currency (import shops)
   "why": "2–3 sentences: why this one, for the owner, and its trade-off.",
   "tags": ["Hecho en México", "Para toda la vida"],   // short, only if true
-  "image": ""                // https image URL from the store, or ""
+  "image": "",               // https image URL from the store, or ""
+  "links": [{ "label": "Hombre", "url": "https://..." }]   // optional: one button per cut or variant
 }
 ```
 
@@ -77,11 +79,13 @@ Research shape: `{ "status": "pending" | "done", "requestedAt": "YYYY-MM-DD", "d
 The owner marks an item `pending` from the site with «Pedir investigación a Claude».
 
 A pick may also be a place to look instead of one product: Facebook Marketplace, secondhand, a local market,
-an artisan fair. Then `url` is "" or a public page about the place, `price` is null unless you saw real prices,
+an artisan fair. Then `url` is "" or a map or page of one specific place (name and address), never a news article, `price` is null unless you saw real prices,
 and `why` says exactly what to search for and what to check. The owner asked for these; use them when they fit
 (cast iron and wool age well secondhand; clay from markets needs a lead-free seal).
 
 Guests read `why` and `summary`: write them for anyone, in Spanish, without addressing the owner as «tú».
+Keep them short: `why` at most 2 short sentences (about 30 words), `summary` at most 2 sentences.
+Put the long version (comparisons, fit notes, what was ruled out) in `investigaciones.md` in wishlist-data.
 
 ## Researching (“investiga Japan Donabe”, “investiga lo pendiente”)
 
@@ -93,6 +97,7 @@ Aim for Wirecutter quality: picks a careful expert would stand behind, for this 
    Compare several candidates before choosing. Weigh what `perfil.md` says; respect «Confirmado», use «Por confirmar» with care.
 3. Open every pick's product page. Check that it is in stock and copy the price you see. Never invent or guess a price.
 4. Write the picks and `research` (`status: "done"`, `date`, `summary`, `sources`). Keep the owner's `links` as they are.
+   Add the long notes to `investigaciones.md`.
 5. Commit `Investigar: <título>` and push. Tell the owner the top pick and why, in a few lines.
 6. Update `perfil.md` with what you learned: what the owner says they want or dislike, picks they keep or remove.
    Something they say as a rule goes in «Confirmado»; your inferences go in «Por confirmar». Date each line.
