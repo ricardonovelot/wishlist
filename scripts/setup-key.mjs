@@ -27,7 +27,8 @@ function askHidden(question) {
     rl.question(question, (answer) => {
       rl.close();
       process.stdout.write('\n');
-      resolve(answer.trim());
+      // Drop anything that cannot be part of a token (spaces, paste control codes).
+      resolve(answer.replace(/\x1b\[20[01]~/g, '').replace(/[^A-Za-z0-9_]/g, ''));
     });
     muted = true;
   });
@@ -53,11 +54,40 @@ async function main() {
     console.error('✗ Eso no parece una llave fine-grained de GitHub (empieza con github_pat_).');
     process.exit(1);
   }
+  console.log(`(Recibí ${token.length} caracteres. Una llave completa tiene unos 93.)`);
+
+  process.stdout.write('Probando la llave… ');
+  const me = await gh('https://api.github.com/user', token);
+  if (!me.ok) {
+    console.error(`✗ (${me.status}). GitHub no reconoce la llave. Cópiala completa otra vez.`);
+    process.exit(1);
+  }
+  const { login } = await me.json();
+  console.log(`✓ es de la cuenta «${login}»`);
+  if (login !== OWNER) {
+    console.error(
+      `✗ La llave es de «${login}», pero el repo es de «${OWNER}».\n` +
+        `  En github.com, sal de «${login}», entra como «${OWNER}» y crea la llave otra vez.`,
+    );
+    process.exit(1);
+  }
+
+  process.stdout.write(`Probando acceso a ${DATA_REPO}… `);
+  const repo = await gh(`https://api.github.com/repos/${OWNER}/${DATA_REPO}`, token);
+  if (!repo.ok) {
+    console.error(
+      `✗ (${repo.status}). La llave no tiene acceso a ${DATA_REPO}.\n` +
+        `  Abre https://github.com/settings/personal-access-tokens, toca la llave y revisa\n` +
+        `  «Repository access»: debe decir «Only select repositories» con ${DATA_REPO}.`,
+    );
+    process.exit(1);
+  }
+  console.log('✓');
 
   process.stdout.write('Probando lectura… ');
   const read = await gh(`${API}/list.json`, token);
   if (!read.ok) {
-    console.error(`✗ (${read.status}). Revisa que en «Repository access» elegiste ${DATA_REPO}.`);
+    console.error(`✗ (${read.status}). Falta el permiso «Contents: Read and write» en la llave.`);
     process.exit(1);
   }
   console.log('✓');
