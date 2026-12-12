@@ -4,7 +4,7 @@ Static site on GitHub Pages (`ricardonovelot/wishlist`, `main`, root). No build 
 Live at https://ricardonovelot.github.io/wishlist/
 
 All content lives in the **private** repo `ricardonovelot/wishlist-data`:
-`list.json` (items, interests, settings), `images/`, `reservations.json` (guests' reservations),
+`list.json` (items, settings), `images/`, `reservations.json` (guests' reservations),
 `perfil.md` (what Claude has learned about the owner's taste; read it before every research),
 `investigaciones.md` (long research notes; the site does not show it).
 The site reads and writes it with a fine-grained token stored obfuscated in `js/keys.js`
@@ -40,9 +40,8 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
 `price` is the owner's own price. Leave it `null` when there are picks: the site shows the picks' price range
 and sorts by the top pick's price.
 
-Interest shape (`interests` array, order = display order):
-`{ "id", "title", "emoji", "description", "image", "links": [{label,url}], "picks": [], "research": null }`.
-Interests are general categories, not specific products.
+The site no longer has «Intereses» (the owner dropped them, 2026-12-12): everything is a wishlist item.
+Do not add to `interests`. An old `interests` array in `list.json` is ignored by the site and kept as it is on save.
 
 ### Two kinds of links: the owner's and the picks
 
@@ -100,7 +99,7 @@ Put the long version (comparisons, fit notes, what was ruled out) in `investigac
 Aim for Wirecutter quality: picks a careful expert would stand behind, for this owner.
 
 1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` (what the owner wants it for).
-   «Lo pendiente» = items and interests with `research.status == "pending"`. A new name = create the item first.
+   «Lo pendiente» = items with `research.status == "pending"`. A new name = create the item first.
 2. Research for real: expert reviews and long-term tests, makers, owner forums, and stores in the owner's region.
    Compare several candidates before choosing. Weigh what `perfil.md` says; respect «Confirmado», use «Por confirmar» with care.
 3. Open every pick's product page. Check that it is in stock and copy the price you see. Never invent or guess a price.

@@ -2,12 +2,10 @@
 
 Sitio: **https://ricardonovelot.github.io/wishlist/**
 
-Una lista de regalos para cualquier ocasión. Tiene dos pestañas:
+Una lista de regalos para cualquier ocasión: artículos con precio, prioridad, enlaces, foto y comentario.
+Los invitados pueden **separar** un regalo para que nadie más lo compre.
 
-- **Lista de deseos**: artículos específicos, con precio, prioridad, enlaces, foto y comentario. Los invitados pueden **separar** un regalo para que nadie más lo compre.
-- **Intereses**: categorías generales (por ejemplo, utensilios de madera u ollas de barro) con enlaces a tiendas.
-
-Cada artículo o interés puede tener dos tipos de enlaces, siempre separados:
+Cada artículo puede tener dos tipos de enlaces, siempre separados:
 
 - **«Lo eligió …»**: los enlaces que tú das.
 - **«Opciones investigadas con IA»**: de 2 a 4 opciones que Claude investiga, al estilo Wirecutter: *Mejor opción*, *Económica*, *Premium* o *También buena*. La tarjeta solo dice cuántas hay; el detalle las muestra. Cada una dice por qué se eligió, y el artículo dice cómo se eligió, con fuentes y fecha.
@@ -21,7 +19,7 @@ Todo vive en GitHub. No hay servidor ni otros servicios.
 | Qué | Dónde vive |
 | --- | --- |
 | Código del sitio | este repo (`ricardonovelot/wishlist`, público) |
-| Artículos, intereses y ajustes | `list.json` en `ricardonovelot/wishlist-data` (privado) |
+| Artículos y ajustes | `list.json` en `ricardonovelot/wishlist-data` (privado) |
 | Fotos subidas desde el sitio | `images/` en `wishlist-data` |
 | Regalos separados | `reservations.json` en `wishlist-data`, codificado para no leerlo por accidente |
 | Lo que Claude sabe de tus gustos | `perfil.md` en `wishlist-data` (no se ve en el sitio) |
@@ -35,7 +33,7 @@ El sitio lee y escribe en `wishlist-data` con una llave de GitHub guardada, ofus
 - Los visitantes entran como invitados y ven qué está separado. **Tú no:** en cada dispositivo tuyo, entra primero en **Administrar** con tu contraseña. Desde ahí ese dispositivo oculta los separados, aunque salgas del modo editor.
 - **Cuidado:** si abres la lista en un dispositivo o navegador nuevo sin entrar a «Administrar», verás los separados.
 - La primera vez, en **Administrar** creas tu contraseña. En modo editor:
-  - **+** agrega un artículo o un interés.
+  - **+** agrega un artículo.
   - **⠿** arrastra una tarjeta para cambiar la prioridad. También puedes escribir la prioridad en el formulario.
   - **✏️** edita, **✓** «ya lo tengo» (lo pasa a *Recibidos / archivados*), **🗑** elimina.
   - **Ajustes**: título, mensaje, tu nombre, moneda y cambiar la contraseña.

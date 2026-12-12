@@ -30,13 +30,8 @@
     </button>
   </header>
 
-  <nav id="tabs" class="tabs" role="tablist" aria-label="Secciones">
-    <button role="tab" data-tab="wishlist" aria-selected="true">Lista de deseos <span class="count" id="count-wishlist"></span></button>
-    <button role="tab" data-tab="interests" aria-selected="false">Intereses <span class="count" id="count-interests"></span></button>
-  </nav>
-
   <main id="main">
-    <section id="panel-wishlist" role="tabpanel" aria-label="Lista de deseos">
+    <section id="panel-wishlist" aria-label="Lista de deseos">
       <div id="toolbar" class="toolbar"></div>
       <div id="mode-note"></div>
       <div id="items" class="grid" aria-live="polite"></div>
@@ -46,11 +41,6 @@
         <div id="archived-list"></div>
       </details>
     </section>
-
-    <section id="panel-interests" role="tabpanel" aria-label="Intereses" hidden>
-      <p id="interests-intro" class="intro"></p>
-      <div id="interests" class="grid"></div>
-    </section>
   </main>
 
   <footer class="footer">
@@ -58,7 +48,7 @@
     <a href="#admin" data-action="login">Administrar</a>
   </footer>
 
-  <button id="fab" class="fab" data-action="add" aria-label="Agregar" hidden>
+  <button id="fab" class="fab" data-action="add" aria-label="Agregar artículo" hidden>
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
   </button>
 

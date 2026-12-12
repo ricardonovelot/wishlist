@@ -10,8 +10,6 @@ const DEFAULT_SETTINGS = {
   title: 'Lista de deseos',
   subtitle: 'Ideas de regalo para cualquier ocasión: cumpleaños, Navidad o porque sí.',
   ownerName: '',
-  interestsIntro:
-    'Cosas que me gustan últimamente. No hace falta algo específico: cualquier cosa de estas categorías me hace feliz.',
   currency: 'MXN',
   locale: 'es-MX',
   ownerPass: null, // { salt, hash, iter }: PBKDF2 of the editor password
@@ -45,9 +43,8 @@ const ICONS = {
 const ic = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
 const state = {
-  data: { settings: { ...DEFAULT_SETTINGS }, items: [], interests: [] },
+  data: { settings: { ...DEFAULT_SETTINGS }, items: [] },
   sha: null,
-  tab: LS.get('tab', 'wishlist'),
   sort: LS.get('sort', { key: 'priority', dir: 'asc' }),
   hideReserved: LS.get('hideReserved', false),
   viewer: LS.get('viewer', null), // 'guest' | 'owner' | null (not chosen yet)
@@ -72,7 +69,6 @@ const isGuest = () => !state.owner && state.viewer !== 'owner';
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const canDragItems = () => state.owner && state.sort.key === 'priority' && state.sort.dir === 'asc';
 const findItem = (id) => state.data.items.find((i) => i.id === id);
-const findInterest = (id) => state.data.interests.find((i) => i.id === id);
 
 // Picks are researched options (Wirecutter style). `links` are the ones the owner chose himself.
 const TIERS = {
@@ -129,8 +125,8 @@ function normalize(d) {
   d = d && typeof d === 'object' ? d : {};
   d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
   d.items = Array.isArray(d.items) ? d.items.filter((x) => x && x.id) : [];
-  d.interests = Array.isArray(d.interests) ? d.interests.filter((x) => x && x.id) : [];
-  for (const x of [...d.items, ...d.interests]) {
+  // Old lists may still have `interests`: the site no longer shows them, but saves keep them as they are.
+  for (const x of d.items) {
     x.links = Array.isArray(x.links) ? x.links.filter((l) => l && l.url) : [];
     x.picks = Array.isArray(x.picks) ? x.picks.filter((p) => p && p.name) : [];
     for (const p of x.picks) {
@@ -288,25 +284,12 @@ function renderAll() {
   $('#title').textContent = s.title || 'Lista de deseos';
   $('#subtitle').textContent = s.subtitle || '';
   $('#subtitle').hidden = !s.subtitle;
-  $('#interests-intro').textContent = s.interestsIntro || '';
-  $('#interests-intro').hidden = !s.interestsIntro;
-  renderTabs();
   renderOwnerBar();
   renderWishlist();
-  renderInterests();
   renderFooter();
   $('#fab').hidden = !state.owner;
-  $('#fab').setAttribute('aria-label', state.tab === 'wishlist' ? 'Agregar artículo' : 'Agregar interés');
   $('#demo-flag').hidden = !DEMO;
   hydrateImages();
-}
-
-function renderTabs() {
-  for (const b of $$('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === state.tab));
-  $('#panel-wishlist').hidden = state.tab !== 'wishlist';
-  $('#panel-interests').hidden = state.tab !== 'interests';
-  $('#count-wishlist').textContent = activeItems().length || '';
-  $('#count-interests').textContent = state.data.interests.length || '';
 }
 
 function renderOwnerBar() {
@@ -383,7 +366,7 @@ function renderWishlist() {
 
   const grid = $('#items');
   grid.innerHTML = list.length ? list.map(itemCard).join('') : emptyWishlistHtml(total);
-  initSortable(grid, 'item');
+  initSortable(grid);
   renderArchived();
   hydrateImages(grid);
 }
@@ -391,7 +374,7 @@ function renderWishlist() {
 function modeNoteHtml() {
   if (state.owner) {
     const tips = [];
-    const pending = [...state.data.items.filter((i) => !i.archived), ...state.data.interests].filter(isPending).length;
+    const pending = activeItems().filter(isPending).length;
     if (pending)
       tips.push(
         `<div class="note">${ic('search')}<span>${pending} ${
@@ -421,7 +404,7 @@ function emptyWishlistHtml(total) {
     return `<div class="empty"><p>Tu lista está vacía.</p><button class="btn primary" data-action="add">${ic(
       'plus',
     )} Agregar el primer artículo</button></div>`;
-  return `<div class="empty"><p>Todavía no hay artículos aquí.</p><p>Mira la pestaña <button class="link" data-tab="interests">Intereses</button> para ideas.</p></div>`;
+  return `<div class="empty"><p>Todavía no hay artículos aquí.</p></div>`;
 }
 
 function itemCard(it) {
@@ -433,32 +416,32 @@ function itemCard(it) {
         ${imgHtml(coverImage(it), '🎁')}
         <span class="rank" title="Prioridad ${it.rank}">#${it.rank}</span>
         ${isNew(it) ? '<span class="badge-new">Nuevo</span>' : ''}
-        ${state.owner ? ownerTools('item', it.id, canDragItems()) : ''}
+        ${state.owner ? ownerTools(it.id, canDragItems()) : ''}
       </div>
       <div class="body">
-        <h3><button type="button" class="title-btn" data-action="detail" data-kind="item" data-id="${esc(it.id)}">${esc(
+        <h3><button type="button" class="title-btn" data-action="detail" data-id="${esc(it.id)}">${esc(
           it.title,
         )}</button></h3>
         ${hasPrice(it) ? `<div class="price">${priceLabel(it)}</div>` : ''}
         ${it.comment ? `<p class="comment">${ic('chat')}<span>${esc(it.comment)}</span></p>` : ''}
-        ${cardSources(it, 'item')}
+        ${cardSources(it)}
       </div>
       ${guest ? reserveFoot(it, r) : ''}
     </article>`;
 }
 
 /** The two kinds of links on a card: the owner's own, and the researched picks (one quiet line; details in the view). */
-function cardSources(x, kind) {
+function cardSources(x) {
   const parts = [];
   if (x.links.length) {
     parts.push(`<div class="src">
-        <div class="src-label">${ic('user')} ${kind === 'item' ? esc(chosenByLabel()) : 'Dónde buscar'}</div>
+        <div class="src-label">${ic('user')} ${esc(chosenByLabel())}</div>
         ${linksHtml(x.links)}
       </div>`);
   }
   if (x.picks.length) {
     const n = x.picks.length;
-    parts.push(`<button type="button" class="ai-line" data-action="detail" data-kind="${kind}" data-id="${esc(x.id)}">
+    parts.push(`<button type="button" class="ai-line" data-action="detail" data-id="${esc(x.id)}">
         ${ic('sparkle')}<span>${n === 1 ? 'Opción investigada con IA' : `${n} opciones investigadas con IA`}</span>
       </button>`);
   }
@@ -488,7 +471,7 @@ function reserveFoot(it, r) {
     </div>`;
 }
 
-function ownerTools(kind, id, canDrag) {
+function ownerTools(id, canDrag) {
   const eid = esc(id);
   return `<div class="tools">
       ${
@@ -499,17 +482,13 @@ function ownerTools(kind, id, canDrag) {
           : '<span></span>'
       }
       <span class="tools-r">
-        <button type="button" class="tool" data-action="edit-${kind}" data-id="${eid}" title="Editar" aria-label="Editar">${ic(
+        <button type="button" class="tool" data-action="edit-item" data-id="${eid}" title="Editar" aria-label="Editar">${ic(
           'pencil',
         )}</button>
-        ${
-          kind === 'item'
-            ? `<button type="button" class="tool" data-action="archive-item" data-id="${eid}" title="Ya lo tengo: quitar de la lista" aria-label="Ya lo tengo">${ic(
-                'check',
-              )}</button>`
-            : ''
-        }
-        <button type="button" class="tool danger" data-action="delete-${kind}" data-id="${eid}" title="Eliminar" aria-label="Eliminar">${ic(
+        <button type="button" class="tool" data-action="archive-item" data-id="${eid}" title="Ya lo tengo: quitar de la lista" aria-label="Ya lo tengo">${ic(
+          'check',
+        )}</button>
+        <button type="button" class="tool danger" data-action="delete-item" data-id="${eid}" title="Eliminar" aria-label="Eliminar">${ic(
           'trash',
         )}</button>
       </span>
@@ -539,37 +518,6 @@ function renderArchived() {
     .join('');
 }
 
-function renderInterests() {
-  const grid = $('#interests');
-  const list = state.data.interests;
-  grid.innerHTML = list.length
-    ? list.map(interestCard).join('')
-    : `<div class="empty"><p>Todavía no hay intereses.</p>${
-        state.owner ? `<button class="btn primary" data-action="add">${ic('plus')} Agregar un interés</button>` : ''
-      }</div>`;
-  initSortable(grid, 'interest');
-  hydrateImages(grid);
-}
-
-function interestCard(x) {
-  const emoji = (x.emoji || '').trim();
-  const cover = coverImage(x);
-  return `
-    <article class="card interest" data-id="${esc(x.id)}">
-      <div class="media wide">
-        ${imgHtml(cover, emoji || '✨')}
-        ${state.owner ? ownerTools('interest', x.id, true) : ''}
-      </div>
-      <div class="body">
-        <h3><button type="button" class="title-btn" data-action="detail" data-kind="interest" data-id="${esc(x.id)}">${
-          emoji && normImage(cover) ? `<span class="emoji">${esc(emoji)}</span> ` : ''
-        }${esc(x.title)}</button></h3>
-        ${x.description ? `<p class="desc">${esc(x.description)}</p>` : ''}
-        ${cardSources(x, 'interest')}
-      </div>
-    </article>`;
-}
-
 function renderFooter() {
   const el = $('#mode-switch');
   if (state.owner) {
@@ -584,30 +532,28 @@ function renderFooter() {
 
 /* ------------------------------------------------------------------ detail view (picks, research) */
 
-function openDetail(kind, id) {
-  const x = kind === 'item' ? findItem(id) : findInterest(id);
+function openDetail(id) {
+  const x = findItem(id);
   if (!x) return;
-  const rank = kind === 'item' && !x.archived ? state.data.items.filter((i) => !i.archived).indexOf(x) + 1 : 0;
-  const guest = kind === 'item' && isGuest();
+  const rank = x.archived ? 0 : state.data.items.filter((i) => !i.archived).indexOf(x) + 1;
+  const guest = isGuest();
   const r = guest ? state.reservations.get(x.id) : null;
-  const emoji = (x.emoji || '').trim();
   openDialog(
     `<div class="detail">
       <header class="detail-head">
-        <div class="detail-media">${imgHtml(coverImage(x), kind === 'item' ? '🎁' : emoji || '✨')}</div>
+        <div class="detail-media">${imgHtml(coverImage(x), '🎁')}</div>
         <div class="detail-title">
-          <p class="eyebrow">${kind === 'item' ? `Lista de deseos${rank ? ` · Prioridad #${rank}` : ''}` : 'Interés'}</p>
-          <h2>${kind === 'interest' && emoji ? `${esc(emoji)} ` : ''}${esc(x.title)}</h2>
+          <p class="eyebrow">Lista de deseos${rank ? ` · Prioridad #${rank}` : ''}</p>
+          <h2>${esc(x.title)}</h2>
           ${hasPrice(x) ? `<div class="price">${priceLabel(x)}</div>` : ''}
           ${x.comment ? `<p class="comment">${ic('chat')}<span>${esc(x.comment)}</span></p>` : ''}
-          ${x.description ? `<p class="desc">${esc(x.description)}</p>` : ''}
         </div>
         <button type="button" class="icon-btn" data-close aria-label="Cerrar">${ic('x')}</button>
       </header>
       ${
         x.links.length
           ? `<section class="detail-sec">
-              <h3>${ic('user')} ${kind === 'item' ? esc(chosenByLabel()) : 'Dónde buscar'}</h3>
+              <h3>${ic('user')} ${esc(chosenByLabel())}</h3>
               ${linksHtml(x.links)}
             </section>`
           : ''
@@ -719,13 +665,13 @@ function researchHtml(x) {
 
 /* ------------------------------------------------------------------ drag & drop */
 
-function initSortable(el, kind) {
+function initSortable(el) {
   if (el._sortable) {
     el._sortable.destroy();
     el._sortable = null;
   }
   if (!state.owner || !window.Sortable) return;
-  if (kind === 'item' && !canDragItems()) return;
+  if (!canDragItems()) return;
   el._sortable = window.Sortable.create(el, {
     handle: '.drag-handle',
     draggable: '.card',
@@ -735,21 +681,20 @@ function initSortable(el, kind) {
     onEnd(e) {
       if (e.oldIndex === e.newIndex) return;
       const ids = $$(':scope > .card', el).map((c) => c.dataset.id);
-      reorder(kind, ids);
+      reorder(ids);
     },
   });
 }
 
-function reorder(kind, ids) {
-  const key = kind === 'item' ? 'items' : 'interests';
+function reorder(ids) {
   mutate(
     (d) => {
-      const byId = new Map(d[key].map((x) => [x.id, x]));
+      const byId = new Map(d.items.map((x) => [x.id, x]));
       const moved = ids.map((id) => byId.get(id)).filter(Boolean);
-      const rest = d[key].filter((x) => !ids.includes(x.id));
-      d[key] = [...moved, ...rest];
+      const rest = d.items.filter((x) => !ids.includes(x.id));
+      d.items = [...moved, ...rest];
     },
-    kind === 'item' ? 'Cambiar prioridades' : 'Reordenar intereses',
+    'Cambiar prioridades',
     { debounce: true },
   );
 }
@@ -854,7 +799,7 @@ window.addEventListener('beforeunload', (e) => {
 
 async function cleanupImage(path) {
   if (!path || !/^images\//.test(path) || store.demo) return;
-  const used = [...state.data.items, ...state.data.interests].some((x) => x.image === path);
+  const used = [...state.data.items, ...(state.data.interests || [])].some((x) => x.image === path);
   if (used) return;
   await saveChain;
   try {
@@ -1198,7 +1143,7 @@ async function resolveImage(form, getUpload, kind, id) {
   return normImage($('[data-image-url]', form).value);
 }
 
-/* Research block shared by the item and interest forms. Picks come from research (Claude);
+/* Research block of the item form. Picks come from research (Claude);
    the owner can fix or remove them here, and his own choices go in «Mis links». */
 function researchFieldsetHtml(x, isNew) {
   const picks = x ? sortedPicks(x) : [];
@@ -1425,87 +1370,6 @@ function showFormError(msg) {
   el.hidden = false;
 }
 
-function openInterestForm(id) {
-  const x = id ? findInterest(id) : null;
-  openDialog(
-    `<form class="form" id="interest-form" novalidate>
-      <header><h2>${x ? 'Editar interés' : 'Nuevo interés'}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ic(
-        'x',
-      )}</button></header>
-      <div class="row row-emoji">
-        <label>Emoji
-          <input name="emoji" maxlength="8" value="${esc(x?.emoji || '')}" placeholder="🥄">
-        </label>
-        <label>Nombre
-          <input name="title" required maxlength="100" value="${esc(x?.title || '')}" placeholder="Ej. Utensilios de madera" autofocus>
-        </label>
-      </div>
-      <label>Descripción
-        <textarea name="description" rows="3" maxlength="600" placeholder="Qué te gusta de esto, qué estilo, qué evitar…">${esc(
-          x?.description || '',
-        )}</textarea>
-      </label>
-      <fieldset>
-        <legend>${ic('user')} Dónde buscar (tus links)</legend>
-        <div data-links>${linkRowsHtml(x?.links || [])}</div>
-        <button type="button" class="btn ghost sm" data-add-link>${ic('plus')} Otra tienda</button>
-      </fieldset>
-      ${researchFieldsetHtml(x, false)}
-      ${imageFieldHtml(x?.image || '', x?.emoji || '✨')}
-      <p class="error" id="form-error" hidden></p>
-      <footer>
-        <button type="button" class="btn ghost" data-close>Cancelar</button>
-        <button class="btn primary" type="submit">${x ? 'Guardar cambios' : 'Agregar interés'}</button>
-      </footer>
-    </form>`,
-  );
-  const form = $('#interest-form');
-  const getUpload = wireFormExtras(form, x?.emoji || '✨');
-  wireResearch(form, false);
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(form);
-    const title = String(fd.get('title')).trim();
-    if (!title) return showFormError('Escribe un nombre.');
-    const intId = x?.id || uid();
-    const btn = form.querySelector('[type=submit]');
-    btn.disabled = true;
-    btn.textContent = getUpload() ? 'Subiendo foto…' : 'Guardando…';
-    let image;
-    try {
-      image = await resolveImage(form, getUpload, 'interest', intId);
-    } catch (err) {
-      btn.disabled = false;
-      btn.textContent = 'Reintentar';
-      return showFormError(`No se pudo subir la foto: ${ghErrorText(err)}.`);
-    }
-    const picks = readPicks(form);
-    const fields = {
-      title,
-      emoji: String(fd.get('emoji')).trim(),
-      description: String(fd.get('description')).trim(),
-      links: readLinks(form),
-      image,
-      picks,
-      research: researchFromForm(form, x, picks),
-    };
-    const oldImage = x?.image;
-    dlg.close();
-    if (x) {
-      mutate((d) => {
-        const y = d.interests.find((i) => i.id === intId);
-        if (y) Object.assign(y, fields);
-      }, `Editar interés: ${title}`);
-      if (oldImage && oldImage !== image) cleanupImage(oldImage);
-    } else {
-      mutate((d) => {
-        if (!d.interests.some((i) => i.id === intId)) d.interests.push({ id: intId, ...fields });
-      }, `Agregar interés: ${title}`);
-      toast('Interés agregado.');
-    }
-  });
-}
-
 function openSettings() {
   const s = S();
   const repoUrl = `https://github.com/${DATA.owner}/${DATA.repo}`;
@@ -1524,9 +1388,6 @@ function openSettings() {
           ).join('')}</select>
         </label>
       </div>
-      <label>Texto de la pestaña Intereses<textarea name="interestsIntro" rows="2" maxlength="300">${esc(
-        s.interestsIntro,
-      )}</textarea></label>
       <fieldset>
         <legend>Cambiar contraseña de editor</legend>
         <div class="row">
@@ -1550,7 +1411,7 @@ function openSettings() {
     e.preventDefault();
     const fd = new FormData(form);
     const next = {};
-    for (const k of ['title', 'subtitle', 'ownerName', 'currency', 'interestsIntro'])
+    for (const k of ['title', 'subtitle', 'ownerName', 'currency'])
       next[k] = String(fd.get(k) ?? '').trim();
     const pw = String(fd.get('pw') || '');
     let message = 'Cambiar ajustes';
@@ -1612,22 +1473,6 @@ async function deleteItem(id) {
   cleanupImage(it.image);
   // Clear a possible "separado" mark without reading it, so nothing is revealed.
   reservations.release(id).catch(() => {});
-}
-
-async function deleteInterest(id) {
-  const x = findInterest(id);
-  if (!x) return;
-  const ok = await confirmBox({
-    title: 'Eliminar interés',
-    body: `¿Eliminar <strong>${esc(x.title)}</strong>?`,
-    ok: 'Eliminar',
-    danger: true,
-  });
-  if (!ok) return;
-  mutate((d) => {
-    d.interests = d.interests.filter((i) => i.id !== id);
-  }, `Eliminar interés: ${x.title}`);
-  cleanupImage(x.image);
 }
 
 /* ------------------------------------------------------------------ owner: reveal reservations on purpose */
@@ -1739,13 +1584,6 @@ async function share() {
   }
 }
 
-function setTab(tab) {
-  state.tab = tab;
-  LS.set('tab', tab);
-  renderAll();
-  window.scrollTo({ top: Math.min(window.scrollY, $('#tabs').offsetTop - 12), behavior: 'smooth' });
-}
-
 const ACTIONS = {
   share,
   login: openLogin,
@@ -1755,14 +1593,12 @@ const ACTIONS = {
   'retry-save': retrySave,
   'mode-guest': switchToGuest,
   'mode-owner': () => setViewer('owner'),
-  add: () => (state.tab === 'wishlist' ? openItemForm() : openInterestForm()),
-  detail: (id, el) => openDetail(el.dataset.kind || 'item', id),
+  add: () => openItemForm(),
+  detail: (id) => openDetail(id),
   'edit-item': (id) => openItemForm(id),
-  'edit-interest': (id) => openInterestForm(id),
   'archive-item': archiveItem,
   'restore-item': restoreItem,
   'delete-item': deleteItem,
-  'delete-interest': deleteInterest,
   reserve: openReserve,
   release(id) {
     if (dlg.open) dlg.close();
@@ -1788,12 +1624,6 @@ const ACTIONS = {
 
 function bindEvents() {
   document.addEventListener('click', (e) => {
-    const tabBtn = e.target.closest('[data-tab]');
-    if (tabBtn && !dlg.contains(tabBtn)) {
-      e.preventDefault();
-      setTab(tabBtn.dataset.tab);
-      return;
-    }
     const el = e.target.closest('[data-action]');
     if (!el || el.tagName === 'INPUT') return;
     const fn = ACTIONS[el.dataset.action];
@@ -1835,7 +1665,7 @@ function bindEvents() {
     if (location.hash === '#admin' && !state.owner) openLogin();
     else if (location.hash.startsWith('#ver-') && !dlg.open) {
       const id = location.hash.slice(5);
-      openDetail(findInterest(id) ? 'interest' : 'item', id);
+      openDetail(id);
     }
   });
 }
@@ -1866,7 +1696,7 @@ async function boot() {
   if (location.hash === '#admin' && !state.owner) openLogin();
   else if (location.hash.startsWith('#ver-')) {
     const id = location.hash.slice(5);
-    openDetail(findInterest(id) ? 'interest' : 'item', id);
+    openDetail(id);
   }
   refreshReservations();
 }
