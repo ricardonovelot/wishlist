@@ -308,15 +308,13 @@ main { width: 100%; max-width: 1160px; margin: 0 auto; padding: 0 20px 96px; fle
 }
 .src-label .ic { width: 0.95em; height: 0.95em; }
 .src .chips { margin-top: 0; }
-.pick-line {
-  display: flex; align-items: center; gap: 8px; min-width: 0;
-  font: inherit; font-size: 0.9rem; color: var(--ink); text-align: left;
-  background: var(--surface-2); border: 1px solid transparent; border-radius: 10px;
-  padding: 6px 9px; cursor: pointer;
+.ai-line {
+  display: flex; align-items: flex-start; gap: 7px; margin-top: 6px; align-self: flex-start;
+  font: inherit; font-size: 0.86rem; color: var(--accent); text-align: left;
+  background: none; border: 0; padding: 0; cursor: pointer;
 }
-.pick-line:hover { border-color: var(--accent); }
-.pick-line-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.link.small { font-size: 0.85rem; align-self: flex-start; }
+.ai-line .ic { flex: none; margin-top: 0.2em; }
+.ai-line:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .tier {
   flex: none; display: inline-block;
   font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
@@ -326,16 +324,10 @@ main { width: 100%; max-width: 1160px; margin: 0 auto; padding: 0 20px 96px; fle
 .tier-top { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .tier-budget { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .tier-upgrade { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.pick-line .tier { background: var(--surface); }
-.pick-line .tier-top { background: var(--accent); }
 .pending {
   display: flex; align-items: center; gap: 7px; margin-top: 6px;
   font-size: 0.85rem; color: var(--muted);
   border: 1px dashed var(--line); border-radius: 10px; padding: 7px 10px;
-}
-.ai-badge {
-  font-family: var(--font); font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
-  padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); vertical-align: middle;
 }
 
 dialog.wide { width: min(760px, calc(100vw - 24px)); }

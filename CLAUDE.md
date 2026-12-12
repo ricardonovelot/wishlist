@@ -49,7 +49,9 @@ Interests are general categories, not specific products.
 The site labels them apart, so never mix them:
 
 - `links` = links **the owner gave**. Shown as «Lo eligió <nombre>». Never put a link you found here.
-- `picks` = options **Claude researched**. Shown as «Picks · investigado con IA», with how they were chosen.
+- `picks` = options **Claude researched**. Shown as «Opciones investigadas con IA», with how they were chosen. The card shows only one quiet line
+  («3 opciones investigadas con IA»); tiers (Mejor opción, Económica…) appear only in the detail view. The owner
+  asked for a calm card and dislikes the word «picks» in the UI.
 
 When the owner gives only a link: create the item from that page (title, price as shown, image URL if there is one)
 and put the link in `links`. Do not add picks unless the owner asks.

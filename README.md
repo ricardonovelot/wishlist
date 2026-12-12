@@ -10,7 +10,7 @@ Una lista de regalos para cualquier ocasión. Tiene dos pestañas:
 Cada artículo o interés puede tener dos tipos de enlaces, siempre separados:
 
 - **«Lo eligió …»**: los enlaces que tú das.
-- **«Picks · investigado con IA»**: de 2 a 4 opciones que Claude investiga, al estilo Wirecutter: *Mejor opción*, *Económica*, *Premium* o *También buena*. Cada una dice por qué se eligió, y el artículo dice cómo se eligió, con fuentes y fecha.
+- **«Opciones investigadas con IA»**: de 2 a 4 opciones que Claude investiga, al estilo Wirecutter: *Mejor opción*, *Económica*, *Premium* o *También buena*. La tarjeta solo dice cuántas hay; el detalle las muestra. Cada una dice por qué se eligió, y el artículo dice cómo se eligió, con fuentes y fecha.
 
 Para pedir picks, dile a Claude «investiga Japan Donabe», o marca **Pedir investigación a Claude** al agregar un artículo y luego dile «investiga lo pendiente». Claude lee y actualiza `perfil.md` en `wishlist-data`, con lo que aprende de tus gustos.
 

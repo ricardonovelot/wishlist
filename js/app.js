@@ -447,7 +447,7 @@ function itemCard(it) {
     </article>`;
 }
 
-/** The two kinds of links on a card: the owner's own, and the researched picks. */
+/** The two kinds of links on a card: the owner's own, and the researched picks (one quiet line; details in the view). */
 function cardSources(x, kind) {
   const parts = [];
   if (x.links.length) {
@@ -457,17 +457,10 @@ function cardSources(x, kind) {
       </div>`);
   }
   if (x.picks.length) {
-    const top = sortedPicks(x)[0];
-    parts.push(`<div class="src">
-        <div class="src-label">${ic('sparkle')} Picks · investigado con IA</div>
-        <button type="button" class="pick-line" data-action="detail" data-kind="${kind}" data-id="${esc(x.id)}">
-          <span class="tier tier-${esc(top.tier)}">${esc(TIERS[top.tier])}</span>
-          <span class="pick-line-name">${esc(top.name)}</span>
-        </button>
-        <button type="button" class="link small" data-action="detail" data-kind="${kind}" data-id="${esc(x.id)}">${
-          x.picks.length === 1 ? 'Ver detalles' : `Ver las ${x.picks.length} opciones`
-        }</button>
-      </div>`);
+    const n = x.picks.length;
+    parts.push(`<button type="button" class="ai-line" data-action="detail" data-kind="${kind}" data-id="${esc(x.id)}">
+        ${ic('sparkle')}<span>${n === 1 ? 'Opción investigada con IA' : `${n} opciones investigadas con IA`}</span>
+      </button>`);
   }
   if (isPending(x)) {
     parts.push(
@@ -644,7 +637,7 @@ function clearDetailHash() {
 
 function picksHtml(x) {
   return `<section class="detail-sec">
-      <h3>${ic('sparkle')} Picks <span class="ai-badge">Investigado con IA</span></h3>
+      <h3>${ic('sparkle')} Opciones investigadas con IA</h3>
       <div class="picks">${sortedPicks(x).map(pickHtml).join('')}</div>
     </section>`;
 }
@@ -1212,7 +1205,7 @@ function researchFieldsetHtml(x, isNew) {
   const r = x?.research;
   const ask = x ? isPending(x) : isNew;
   return `<fieldset class="research-edit">
-      <legend>${ic('sparkle')} Picks investigados con IA</legend>
+      <legend>${ic('sparkle')} Opciones investigadas con IA</legend>
       <label class="check"><input type="checkbox" name="askResearch" ${ask ? 'checked' : ''}> Pedir ${
         picks.length ? 'una nueva ' : ''
       }investigación a Claude</label>
@@ -1257,7 +1250,7 @@ function pickEditHtml(p) {
           <label>Imagen (URL)<input data-p="image" inputmode="url" value="${v('image')}"></label>
         </div>
         <input type="hidden" data-p="links" value="${esc(JSON.stringify(p.links || []))}">
-        <button type="button" class="btn ghost sm" data-del-pick>${ic('trash')} Quitar este pick</button>
+        <button type="button" class="btn ghost sm" data-del-pick>${ic('trash')} Quitar esta opción</button>
       </div>
     </details>`;
 }
