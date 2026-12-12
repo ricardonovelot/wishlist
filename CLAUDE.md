@@ -4,7 +4,8 @@ Static site on GitHub Pages (`ricardonovelot/wishlist`, `main`, root). No build 
 Live at https://ricardonovelot.github.io/wishlist/
 
 All content lives in the **private** repo `ricardonovelot/wishlist-data`:
-`list.json` (items, interests, settings), `images/`, `reservations.json` (guests' reservations).
+`list.json` (items, interests, settings), `images/`, `reservations.json` (guests' reservations),
+`perfil.md` (what Claude has learned about the owner's taste; read it before every research).
 The site reads and writes it with a fine-grained token stored obfuscated in `js/keys.js`
 (made by `scripts/setup-key.mjs`, which the owner runs). Low security on purpose; the owner chose this.
 
@@ -29,14 +30,62 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
   "image": "",                 // "", an https URL, or "images/<file>.jpg" in wishlist-data
   "comment": "Talla M, color negro",
   "createdAt": "YYYY-MM-DD",   // shows a "Nuevo" badge for 21 days
-  "archived": false            // true = "ya lo tengo": hidden from guests
+  "archived": false,           // true = "ya lo tengo": hidden from guests
+  "picks": [],                 // researched options, see below
+  "research": null             // see below
 }
 ```
 
-Interest shape (`interests` array, order = display order):
-`{ "id", "title", "emoji", "description", "image", "links": [{label,url}] }`. Interests are general categories, not specific products.
+`price` is the owner's own price. Leave it `null` when there are picks: the site shows the picks' price range
+and sorts by the top pick's price.
 
-If the owner gives only a product name, ask for or find a store link and an approximate price; do not invent prices.
+Interest shape (`interests` array, order = display order):
+`{ "id", "title", "emoji", "description", "image", "links": [{label,url}], "picks": [], "research": null }`.
+Interests are general categories, not specific products.
+
+### Two kinds of links: the owner's and the picks
+
+The site labels them apart, so never mix them:
+
+- `links` = links **the owner gave**. Shown as «Lo eligió <nombre>». Never put a link you found here.
+- `picks` = options **Claude researched**. Shown as «Picks · investigado con IA», with how they were chosen.
+
+When the owner gives only a link: create the item from that page (title, price as shown, image URL if there is one)
+and put the link in `links`. Do not add picks unless he asks.
+
+Pick shape (2–4 picks per item; one `top` is required, the others only when they add a real choice):
+
+```json
+{
+  "tier": "top",             // top = Mejor opción, budget = Económica, upgrade = Premium, alt = También buena
+  "name": "Marca y modelo exactos",
+  "store": "Tienda",
+  "url": "https://...",      // a product page you opened and checked, not a search page
+  "price": 2900,             // price you saw on that page, in settings.currency; null if unknown
+  "why": "2–3 sentences: why this one, for him, and its trade-off.",
+  "tags": ["Hecho en México", "Para toda la vida"],   // short, only if true
+  "image": ""                // https image URL from the store, or ""
+}
+```
+
+Research shape: `{ "status": "pending" | "done", "requestedAt": "YYYY-MM-DD", "date": "YYYY-MM-DD",
+"summary": "How we chose, 2–4 sentences: what was compared and what mattered.", "sources": [{ "label", "url" }] }`.
+The owner marks an item `pending` from the site with «Pedir investigación a Claude».
+
+## Researching (“investiga Japan Donabe”, “investiga lo pendiente”)
+
+Aim for Wirecutter quality: picks a careful expert would stand behind, for this owner.
+
+1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` (what he wants it for).
+   «Lo pendiente» = items and interests with `research.status == "pending"`. A new name = create the item first.
+2. Research for real: expert reviews and long-term tests, makers, owner forums, and stores in his region.
+   Compare several candidates before choosing. Weigh what `perfil.md` says; respect «Confirmado», use «Por confirmar» with care.
+3. Open every pick's product page. Check that it is in stock and copy the price you see. Never invent or guess a price.
+4. Write the picks and `research` (`status: "done"`, `date`, `summary`, `sources`). Keep the owner's `links` as they are.
+5. Commit `Investigar: <título>` and push. Tell the owner the top pick and why, in a few lines.
+6. Update `perfil.md` with what you learned: what he says he wants or dislikes, picks he keeps or removes.
+   Something he says as a rule goes in «Confirmado»; your inferences go in «Por confirmar». Date each line.
+   Commit it with the research.
 
 ## Do not
 
@@ -51,4 +100,5 @@ If the owner gives only a product name, ask for or find a store link and an appr
 - `js/reservations.js`: reserve/release with re-read and retry on conflicts.
 - `scripts/setup-key.mjs`: owner runs it to store a new token.
 - `demo/list.json`: sample data for demo mode only.
+- Item detail view: `#ver-<id>` opens it (shareable link).
 - Test locally: `python3 -m http.server 8765`, open `http://localhost:8765/?demo`.

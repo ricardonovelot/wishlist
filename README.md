@@ -7,6 +7,13 @@ Una lista de regalos para cualquier ocasión. Tiene dos pestañas:
 - **Lista de deseos**: artículos específicos, con precio, prioridad, enlaces, foto y comentario. Los invitados pueden **separar** un regalo para que nadie más lo compre.
 - **Intereses**: categorías generales (por ejemplo, utensilios de madera u ollas de barro) con enlaces a tiendas.
 
+Cada artículo o interés puede tener dos tipos de enlaces, siempre separados:
+
+- **«Lo eligió …»**: los enlaces que tú das.
+- **«Picks · investigado con IA»**: de 2 a 4 opciones que Claude investiga, al estilo Wirecutter: *Mejor opción*, *Económica*, *Premium* o *También buena*. Cada una dice por qué se eligió, y el artículo dice cómo se eligió, con fuentes y fecha.
+
+Para pedir picks, dile a Claude «investiga Japan Donabe», o marca **Pedir investigación a Claude** al agregar un artículo y luego dile «investiga lo pendiente». Claude lee y actualiza `perfil.md` en `wishlist-data`, con lo que aprende de tus gustos.
+
 ## Cómo funciona
 
 Todo vive en GitHub. No hay servidor ni otros servicios.
@@ -17,6 +24,7 @@ Todo vive en GitHub. No hay servidor ni otros servicios.
 | Artículos, intereses y ajustes | `list.json` en `ricardonovelot/wishlist-data` (privado) |
 | Fotos subidas desde el sitio | `images/` en `wishlist-data` |
 | Regalos separados | `reservations.json` en `wishlist-data`, codificado para no leerlo por accidente |
+| Lo que Claude sabe de tus gustos | `perfil.md` en `wishlist-data` (no se ve en el sitio) |
 
 El sitio lee y escribe en `wishlist-data` con una llave de GitHub guardada, ofuscada, en `js/keys.js`.
 
@@ -36,7 +44,7 @@ El sitio lee y escribe en `wishlist-data` con una llave de GitHub guardada, ofus
 
 ### Para los invitados
 
-Abren el enlace y tocan **Lo regalo yo**. Pueden escribir su nombre (opcional). Los demás invitados ven «Separado por …». Cualquiera puede quitar un separado, con confirmación.
+Abren el enlace y tocan **Lo regalo yo**. Pueden escribir su nombre y cuál de las opciones van a regalar (las dos son opcionales). Los demás invitados ven «Separado por …». Cualquiera puede quitar un separado, con confirmación.
 
 ## Configuración (una sola vez)
 

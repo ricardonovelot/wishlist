@@ -37,6 +37,9 @@ const ICONS = {
   image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  sparkle: '<path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
 };
 const ic = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
@@ -64,10 +67,45 @@ const ownerName = () => (S().ownerName || '').trim();
 const ownerRef = () => ownerName() || 'el dueño de la lista';
 // Everyone is a guest, except on devices where the owner signed in once (viewer = 'owner').
 const isGuest = () => !state.owner && state.viewer !== 'owner';
-const hasPrice = (i) => typeof i.price === 'number' && Number.isFinite(i.price);
+const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const canDragItems = () => state.owner && state.sort.key === 'priority' && state.sort.dir === 'asc';
 const findItem = (id) => state.data.items.find((i) => i.id === id);
 const findInterest = (id) => state.data.interests.find((i) => i.id === id);
+
+// Picks are researched options (Wirecutter style). `links` are the ones the owner chose himself.
+const TIERS = {
+  top: 'Mejor opción',
+  budget: 'Económica',
+  upgrade: 'Premium',
+  alt: 'También buena',
+};
+const TIER_ORDER = Object.keys(TIERS);
+
+function sortedPicks(x) {
+  return [...(x.picks || [])].sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
+}
+
+/** Price used to sort: the owner's price, else the top pick, else the cheapest pick. */
+function priceOf(x) {
+  if (isNum(x.price)) return x.price;
+  const top = sortedPicks(x)[0];
+  if (top && isNum(top.price)) return top.price;
+  const ps = (x.picks || []).map((p) => p.price).filter(isNum);
+  return ps.length ? Math.min(...ps) : null;
+}
+const hasPrice = (x) => isNum(priceOf(x));
+
+function priceLabel(x) {
+  if (isNum(x.price)) return fmtPrice(x.price);
+  const ps = (x.picks || []).map((p) => p.price).filter(isNum);
+  if (!ps.length) return '';
+  const min = Math.min(...ps);
+  const max = Math.max(...ps);
+  return min === max ? fmtPrice(min) : `${fmtPrice(min)} – ${fmtPrice(max)}`;
+}
+
+const isPending = (x) => x.research?.status === 'pending';
+const coverImage = (x) => x.image || sortedPicks(x).find((p) => p.image)?.image || '';
 
 function normalize(d) {
   d = d && typeof d === 'object' ? d : {};
@@ -76,6 +114,12 @@ function normalize(d) {
   d.interests = Array.isArray(d.interests) ? d.interests.filter((x) => x && x.id) : [];
   for (const x of [...d.items, ...d.interests]) {
     x.links = Array.isArray(x.links) ? x.links.filter((l) => l && l.url) : [];
+    x.picks = Array.isArray(x.picks) ? x.picks.filter((p) => p && p.name) : [];
+    for (const p of x.picks) {
+      if (!TIERS[p.tier]) p.tier = 'alt';
+      p.tags = Array.isArray(p.tags) ? p.tags : [];
+    }
+    if (x.research && typeof x.research !== 'object') x.research = null;
     if (x.price === '' || x.price === undefined) x.price = null;
   }
   return d;
@@ -157,7 +201,7 @@ function toast(msg) {
 const dlg = $('#dlg');
 const dlgConfirm = $('#dlg-confirm');
 
-function openDialog(html, { locked = false, dismissable = false, onClose } = {}) {
+function openDialog(html, { locked = false, dismissable = false, onClose, className = '' } = {}) {
   if (dlg.open) {
     const prev = dlg._onClose;
     dlg._onClose = null;
@@ -165,6 +209,7 @@ function openDialog(html, { locked = false, dismissable = false, onClose } = {})
     if (prev) prev();
   }
   dlg.innerHTML = html;
+  dlg.className = className;
   dlg.dataset.locked = locked ? '1' : '';
   dlg.dataset.dismissable = dismissable ? '1' : '';
   dlg._onClose = onClose;
@@ -281,7 +326,7 @@ function renderWishlist() {
   const reservedCount = guest ? list.filter((i) => state.reservations.has(i.id)).length : 0;
 
   if (state.sort.key === 'price') {
-    const withP = list.filter(hasPrice).sort((a, b) => a.price - b.price);
+    const withP = list.filter(hasPrice).sort((a, b) => priceOf(a) - priceOf(b));
     if (state.sort.dir === 'desc') withP.reverse();
     list = [...withP, ...list.filter((i) => !hasPrice(i))];
   } else if (state.sort.dir === 'desc') {
@@ -318,6 +363,13 @@ function renderWishlist() {
 function modeNoteHtml() {
   if (state.owner) {
     const tips = [];
+    const pending = [...state.data.items.filter((i) => !i.archived), ...state.data.interests].filter(isPending).length;
+    if (pending)
+      tips.push(
+        `<div class="note">${ic('search')}<span>${pending} ${
+          pending === 1 ? 'pendiente' : 'pendientes'
+        } de investigar. Dile a Claude: «investiga lo pendiente».</span></div>`,
+      );
     if (state.data.items.some((i) => !i.archived))
       tips.push(
         canDragItems()
@@ -347,27 +399,59 @@ function emptyWishlistHtml(total) {
 function itemCard(it) {
   const guest = isGuest();
   const r = guest ? state.reservations.get(it.id) : null;
-  const firstLink = it.links.map((l) => normUrl(l.url)).find(Boolean);
-  const title = firstLink
-    ? `<a href="${esc(firstLink)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>`
-    : esc(it.title);
   return `
     <article class="card${r ? ' is-reserved' : ''}" data-id="${esc(it.id)}">
       <div class="media">
-        ${imgHtml(it.image, '🎁')}
+        ${imgHtml(coverImage(it), '🎁')}
         <span class="rank" title="Prioridad ${it.rank}">#${it.rank}</span>
         ${isNew(it) ? '<span class="badge-new">Nuevo</span>' : ''}
         ${state.owner ? ownerTools('item', it.id, canDragItems()) : ''}
       </div>
       <div class="body">
-        <h3>${title}</h3>
-        ${hasPrice(it) ? `<div class="price">${fmtPrice(it.price)}</div>` : ''}
+        <h3><button type="button" class="title-btn" data-action="detail" data-kind="item" data-id="${esc(it.id)}">${esc(
+          it.title,
+        )}</button></h3>
+        ${hasPrice(it) ? `<div class="price">${priceLabel(it)}</div>` : ''}
         ${it.comment ? `<p class="comment">${ic('chat')}<span>${esc(it.comment)}</span></p>` : ''}
-        ${linksHtml(it.links)}
+        ${cardSources(it, 'item')}
       </div>
       ${guest ? reserveFoot(it, r) : ''}
     </article>`;
 }
+
+/** The two kinds of links on a card: the owner's own, and the researched picks. */
+function cardSources(x, kind) {
+  const parts = [];
+  if (x.links.length) {
+    parts.push(`<div class="src">
+        <div class="src-label">${ic('user')} ${kind === 'item' ? esc(chosenByLabel()) : 'Dónde buscar'}</div>
+        ${linksHtml(x.links)}
+      </div>`);
+  }
+  if (x.picks.length) {
+    const top = sortedPicks(x)[0];
+    parts.push(`<div class="src">
+        <div class="src-label">${ic('sparkle')} Picks · investigado con IA</div>
+        <button type="button" class="pick-line" data-action="detail" data-kind="${kind}" data-id="${esc(x.id)}">
+          <span class="tier tier-${esc(top.tier)}">${esc(TIERS[top.tier])}</span>
+          <span class="pick-line-name">${esc(top.name)}</span>
+        </button>
+        <button type="button" class="link small" data-action="detail" data-kind="${kind}" data-id="${esc(x.id)}">${
+          x.picks.length === 1 ? 'Ver detalles' : `Ver las ${x.picks.length} opciones`
+        }</button>
+      </div>`);
+  }
+  if (isPending(x)) {
+    parts.push(
+      `<div class="pending">${ic('search')} ${
+        state.owner ? 'Investigación pendiente' : 'Buscando las mejores opciones…'
+      }</div>`,
+    );
+  }
+  return parts.join('');
+}
+
+const chosenByLabel = () => (ownerName() ? `Lo eligió ${ownerName()}` : 'Elegido por el dueño');
 
 function reserveFoot(it, r) {
   const id = esc(it.id);
@@ -448,16 +532,19 @@ function renderInterests() {
 
 function interestCard(x) {
   const emoji = (x.emoji || '').trim();
+  const cover = coverImage(x);
   return `
     <article class="card interest" data-id="${esc(x.id)}">
       <div class="media wide">
-        ${imgHtml(x.image, emoji || '✨')}
+        ${imgHtml(cover, emoji || '✨')}
         ${state.owner ? ownerTools('interest', x.id, true) : ''}
       </div>
       <div class="body">
-        <h3>${emoji && normImage(x.image) ? `<span class="emoji">${esc(emoji)}</span> ` : ''}${esc(x.title)}</h3>
+        <h3><button type="button" class="title-btn" data-action="detail" data-kind="interest" data-id="${esc(x.id)}">${
+          emoji && normImage(cover) ? `<span class="emoji">${esc(emoji)}</span> ` : ''
+        }${esc(x.title)}</button></h3>
         ${x.description ? `<p class="desc">${esc(x.description)}</p>` : ''}
-        ${linksHtml(x.links)}
+        ${cardSources(x, 'interest')}
       </div>
     </article>`;
 }
@@ -472,6 +559,115 @@ function renderFooter() {
     state.viewer === 'owner'
       ? `Separados ocultos en este dispositivo. <button class="link" data-action="mode-guest">Ver como invitado</button> ·`
       : '';
+}
+
+/* ------------------------------------------------------------------ detail view (picks, research) */
+
+function openDetail(kind, id) {
+  const x = kind === 'item' ? findItem(id) : findInterest(id);
+  if (!x) return;
+  const rank = kind === 'item' && !x.archived ? state.data.items.filter((i) => !i.archived).indexOf(x) + 1 : 0;
+  const guest = kind === 'item' && isGuest();
+  const r = guest ? state.reservations.get(x.id) : null;
+  const emoji = (x.emoji || '').trim();
+  openDialog(
+    `<div class="detail">
+      <header class="detail-head">
+        <div class="detail-media">${imgHtml(coverImage(x), kind === 'item' ? '🎁' : emoji || '✨')}</div>
+        <div class="detail-title">
+          <p class="eyebrow">${kind === 'item' ? `Lista de deseos${rank ? ` · Prioridad #${rank}` : ''}` : 'Interés'}</p>
+          <h2>${kind === 'interest' && emoji ? `${esc(emoji)} ` : ''}${esc(x.title)}</h2>
+          ${hasPrice(x) ? `<div class="price">${priceLabel(x)}</div>` : ''}
+          ${x.comment ? `<p class="comment">${ic('chat')}<span>${esc(x.comment)}</span></p>` : ''}
+          ${x.description ? `<p class="desc">${esc(x.description)}</p>` : ''}
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar">${ic('x')}</button>
+      </header>
+      ${
+        x.links.length
+          ? `<section class="detail-sec">
+              <h3>${ic('user')} ${kind === 'item' ? esc(chosenByLabel()) : 'Dónde buscar'}</h3>
+              ${linksHtml(x.links)}
+            </section>`
+          : ''
+      }
+      ${x.picks.length ? picksHtml(x) : ''}
+      ${
+        isPending(x)
+          ? `<section class="detail-sec"><div class="pending">${ic('search')} ${
+              state.owner
+                ? 'Investigación pendiente. Dile a Claude: «investiga lo pendiente».'
+                : 'Todavía estoy buscando las mejores opciones.'
+            }</div></section>`
+          : ''
+      }
+      ${x.picks.length || x.research?.summary ? researchHtml(x) : ''}
+      ${guest ? `<div class="detail-foot">${reserveFoot(x, r)}${r?.opt ? `<p class="tiny muted">Opción: ${esc(r.opt)}</p>` : ''}</div>` : ''}
+    </div>`,
+    { dismissable: true, className: 'wide', onClose: clearDetailHash },
+  );
+  history.replaceState(null, '', `${location.pathname}${location.search}#ver-${id}`);
+}
+
+function clearDetailHash() {
+  if (location.hash.startsWith('#ver-')) history.replaceState(null, '', location.pathname + location.search);
+}
+
+function picksHtml(x) {
+  return `<section class="detail-sec">
+      <h3>${ic('sparkle')} Picks <span class="ai-badge">Investigado con IA</span></h3>
+      <div class="picks">${sortedPicks(x).map(pickHtml).join('')}</div>
+    </section>`;
+}
+
+function pickHtml(p) {
+  const url = normUrl(p.url);
+  const store = (p.store || '').trim() || (url ? hostLabel(url) : '');
+  const name = url
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(p.name)}</a>`
+    : esc(p.name);
+  return `<article class="pick">
+      ${normImage(p.image) ? `<div class="pick-media">${imgHtml(p.image, '🎁')}</div>` : ''}
+      <div class="pick-body">
+        <span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span>
+        <h4>${name}</h4>
+        <div class="pick-meta">${[isNum(p.price) ? `<strong>${fmtPrice(p.price)}</strong>` : '', esc(store)]
+          .filter(Boolean)
+          .join(' · ')}</div>
+        ${p.why ? `<p>${esc(p.why)}</p>` : ''}
+        ${p.tags.length ? `<div class="tags">${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${
+          url
+            ? `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Ver en ${esc(
+                store || 'la tienda',
+              )} ${ic('ext')}</a>`
+            : ''
+        }
+      </div>
+    </article>`;
+}
+
+function researchHtml(x) {
+  const r = x.research || {};
+  const sources = (r.sources || []).map((s) => ({ ...s, url: normUrl(s.url) })).filter((s) => s.url);
+  return `<section class="detail-sec research">
+      ${r.summary ? `<h3>Cómo elegimos</h3><p>${esc(r.summary)}</p>` : ''}
+      ${
+        sources.length
+          ? `<details><summary>Fuentes (${sources.length})</summary><ul>${sources
+              .map(
+                (s) =>
+                  `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(
+                    s.label || hostLabel(s.url),
+                  )}</a></li>`,
+              )
+              .join('')}</ul></details>`
+          : ''
+      }
+      <p class="tiny muted">${ic('sparkle')} Opciones investigadas con IA${
+        r.date ? ` el ${esc(fmtDate(r.date + 'T12:00:00'))}` : ''
+      }. Los precios son aproximados: revisa precio y disponibilidad antes de comprar.</p>
+    </section>`;
 }
 
 /* ------------------------------------------------------------------ drag & drop */
@@ -624,7 +820,7 @@ async function cleanupImage(path) {
 /* ------------------------------------------------------------------ guests: reservations */
 
 async function refreshReservations() {
-  if (!isGuest()) return;
+  if (!state.booted || !isGuest()) return;
   try {
     state.reservations = await reservations.list();
     state.resError = null;
@@ -649,6 +845,7 @@ function openReserve(id) {
       <label>Tu nombre (opcional)
         <input name="by" maxlength="60" autocomplete="name" value="${esc(LS.get('myName', ''))}" placeholder="Así los demás saben quién lo tiene">
       </label>
+      ${reserveOptionsHtml(it)}
       <footer>
         <button type="button" class="btn ghost" data-close>Cancelar</button>
         <button class="btn primary" type="submit">${ic('gift')} Separar</button>
@@ -660,10 +857,12 @@ function openReserve(id) {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]');
     btn.disabled = true;
-    const by = new FormData(e.target).get('by').trim().slice(0, 60);
+    const fd = new FormData(e.target);
+    const by = String(fd.get('by') || '').trim().slice(0, 60);
+    const opt = String(fd.get('opt') || '').trim().slice(0, 140);
     LS.set('myName', by);
     try {
-      await reservations.reserve(id, by);
+      await reservations.reserve(id, by, opt);
       state.mine.add(id);
       LS.set('mine', [...state.mine]);
       toast('¡Listo! Quedó separado a tu nombre.');
@@ -673,6 +872,20 @@ function openReserve(id) {
     dlg.close();
     refreshReservations();
   });
+}
+
+/** Lets a guest say which option they will buy, so others know. Optional. */
+function reserveOptionsHtml(it) {
+  const opts = [
+    ...sortedPicks(it).map((p) => `${TIERS[p.tier]}: ${p.name}`),
+    ...it.links.map((l) => `${chosenByLabel()}: ${(l.label || '').trim() || hostLabel(normUrl(l.url))}`),
+  ];
+  if (!opts.length) return '';
+  return `<fieldset class="opts">
+      <legend>¿Cuál vas a regalar? (opcional)</legend>
+      <label class="radio"><input type="radio" name="opt" value="" checked> Todavía no sé</label>
+      ${opts.map((o) => `<label class="radio"><input type="radio" name="opt" value="${esc(o)}"> ${esc(o)}</label>`).join('')}
+    </fieldset>`;
 }
 
 async function releaseReservation(id) {
@@ -938,6 +1151,111 @@ async function resolveImage(form, getUpload, kind, id) {
   return normImage($('[data-image-url]', form).value);
 }
 
+/* Research block shared by the item and interest forms. Picks come from research (Claude);
+   the owner can fix or remove them here, and his own choices go in «Mis links». */
+function researchFieldsetHtml(x, isNew) {
+  const picks = x ? sortedPicks(x) : [];
+  const r = x?.research;
+  const ask = x ? isPending(x) : isNew;
+  return `<fieldset class="research-edit">
+      <legend>${ic('sparkle')} Picks investigados con IA</legend>
+      <label class="check"><input type="checkbox" name="askResearch" ${ask ? 'checked' : ''}> Pedir ${
+        picks.length ? 'una nueva ' : ''
+      }investigación a Claude</label>
+      <p class="tiny muted">Escribe en el comentario qué buscas o qué te importa. Luego dile a Claude: «investiga lo pendiente».${
+        r?.date ? ` Última investigación: ${esc(fmtDate(r.date + 'T12:00:00'))}.` : ''
+      }</p>
+      ${picks.length ? `<div data-picks>${picks.map(pickEditHtml).join('')}</div>` : ''}
+      ${
+        picks.length || r?.summary
+          ? '<div class="row-btns"><button type="button" class="btn ghost sm" data-clear-research>Quitar toda la investigación</button></div>'
+          : ''
+      }
+    </fieldset>`;
+}
+
+function pickEditHtml(p) {
+  const v = (k) => esc(p[k] ?? '');
+  return `<details class="pick-edit">
+      <summary><span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span> <span class="pick-sum">${esc(
+        p.name,
+      )}</span></summary>
+      <div class="pick-edit-body">
+        <div class="row">
+          <label>Tipo<select data-p="tier">${TIER_ORDER.map(
+            (t) => `<option value="${t}" ${t === p.tier ? 'selected' : ''}>${TIERS[t]}</option>`,
+          ).join('')}</select></label>
+          <label>Precio<input data-p="price" type="number" min="0" step="any" inputmode="decimal" value="${
+            isNum(p.price) ? p.price : ''
+          }"></label>
+        </div>
+        <label>Nombre<input data-p="name" maxlength="160" value="${v('name')}"></label>
+        <div class="row">
+          <label>Tienda<input data-p="store" maxlength="60" value="${v('store')}"></label>
+          <label>Enlace<input data-p="url" inputmode="url" value="${v('url')}"></label>
+        </div>
+        <label>Por qué<textarea data-p="why" rows="3" maxlength="800">${v('why')}</textarea></label>
+        <div class="row">
+          <label>Etiquetas (con comas)<input data-p="tags" value="${esc((p.tags || []).join(', '))}"></label>
+          <label>Imagen (URL)<input data-p="image" inputmode="url" value="${v('image')}"></label>
+        </div>
+        <button type="button" class="btn ghost sm" data-del-pick>${ic('trash')} Quitar este pick</button>
+      </div>
+    </details>`;
+}
+
+function wireResearch(form, isNew) {
+  const ask = form.elements.askResearch;
+  let askTouched = false;
+  ask.addEventListener('change', () => {
+    askTouched = true;
+  });
+  form.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del-pick]');
+    if (del) del.closest('.pick-edit').remove();
+    if (e.target.closest('[data-clear-research]')) {
+      form.dataset.clearResearch = '1';
+      $('[data-picks]', form)?.remove();
+      e.target.closest('.row-btns').innerHTML = '<span class="tiny muted">Se quitará al guardar.</span>';
+    }
+  });
+  form.addEventListener('input', (e) => {
+    if (e.target.matches('[data-p=name]')) e.target.closest('.pick-edit').querySelector('.pick-sum').textContent = e.target.value;
+    // A new item with my own link usually needs no research.
+    if (isNew && !askTouched && e.target.matches('[data-l=url]') && e.target.value.trim()) ask.checked = false;
+  });
+}
+
+function readPicks(form) {
+  return $$('.pick-edit', form)
+    .map((el) => {
+      const f = (k) => $(`[data-p=${k}]`, el).value.trim();
+      const price = f('price') === '' ? null : Number(f('price'));
+      return {
+        tier: TIERS[f('tier')] ? f('tier') : 'alt',
+        name: f('name'),
+        store: f('store'),
+        url: normUrl(f('url')),
+        price: isNum(price) && price >= 0 ? price : null,
+        why: f('why'),
+        tags: f('tags')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        image: normImage(f('image')),
+      };
+    })
+    .filter((p) => p.name);
+}
+
+function researchFromForm(form, x, picks) {
+  const prev = form.dataset.clearResearch ? null : x?.research || null;
+  if (form.elements.askResearch.checked) return { ...(prev || {}), status: 'pending', requestedAt: today() };
+  if (!prev) return null;
+  if (prev.status === 'pending') return picks.length || prev.summary ? { ...prev, status: 'done' } : null;
+  return prev;
+}
+
 function openItemForm(id) {
   const it = id ? findItem(id) : null;
   const active = state.data.items.filter((i) => !i.archived);
@@ -949,13 +1267,18 @@ function openItemForm(id) {
         'x',
       )}</button></header>
       <label>Nombre
-        <input name="title" required maxlength="140" value="${esc(it?.title || '')}" placeholder="Ej. Audífonos inalámbricos con cancelación de ruido" autofocus>
+        <input name="title" required maxlength="140" value="${esc(it?.title || '')}" placeholder="Ej. Donabe japonés" autofocus>
+      </label>
+      <label>Comentario
+        <textarea name="comment" rows="3" maxlength="600" placeholder="Para qué lo quieres, talla, color, qué te importa…">${esc(
+          it?.comment || '',
+        )}</textarea>
       </label>
       <div class="row">
-        <label>Precio aproximado (${esc(S().currency)})
+        <label>Precio (si ya lo sabes, ${esc(S().currency)})
           <input name="price" type="number" min="0" step="any" inputmode="decimal" value="${
-            it && hasPrice(it) ? it.price : ''
-          }" placeholder="0">
+            isNum(it?.price) ? it.price : ''
+          }" placeholder="Opcional">
         </label>
         ${
           pos
@@ -967,16 +1290,12 @@ function openItemForm(id) {
         }
       </div>
       <fieldset>
-        <legend>Dónde comprarlo</legend>
+        <legend>${ic('user')} Mis links (los eliges tú)</legend>
         <div data-links>${linkRowsHtml(it?.links || [])}</div>
-        <button type="button" class="btn ghost sm" data-add-link>${ic('plus')} Otro enlace</button>
+        <button type="button" class="btn ghost sm" data-add-link>${ic('plus')} Otro link</button>
       </fieldset>
+      ${researchFieldsetHtml(it, !it)}
       ${imageFieldHtml(it?.image || '', '🎁')}
-      <label>Comentario
-        <textarea name="comment" rows="3" maxlength="600" placeholder="Talla, color, modelo, o cualquier detalle útil">${esc(
-          it?.comment || '',
-        )}</textarea>
-      </label>
       <p class="error" id="form-error" hidden></p>
       <footer>
         <button type="button" class="btn ghost" data-close>Cancelar</button>
@@ -986,6 +1305,7 @@ function openItemForm(id) {
   );
   const form = $('#item-form');
   const getUpload = wireFormExtras(form, '🎁');
+  wireResearch(form, !it);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -1007,7 +1327,16 @@ function openItemForm(id) {
       btn.textContent = 'Reintentar';
       return showFormError(`No se pudo subir la foto: ${ghErrorText(err)}.`);
     }
-    const fields = { title, price, links: readLinks(form), image, comment: String(fd.get('comment')).trim() };
+    const picks = readPicks(form);
+    const fields = {
+      title,
+      price,
+      links: readLinks(form),
+      image,
+      comment: String(fd.get('comment')).trim(),
+      picks,
+      research: researchFromForm(form, it, picks),
+    };
     const oldImage = it?.image;
     dlg.close();
     if (it) {
@@ -1024,7 +1353,7 @@ function openItemForm(id) {
         if (d.items.some((i) => i.id === itemId)) return;
         d.items = placeActive(d.items, { ...item }, position);
       }, `Agregar: ${title}`);
-      toast('Agregado a la lista.');
+      toast(fields.research?.status === 'pending' ? 'Agregado. Quedó pendiente de investigar.' : 'Agregado a la lista.');
     }
   });
 }
@@ -1057,10 +1386,11 @@ function openInterestForm(id) {
         )}</textarea>
       </label>
       <fieldset>
-        <legend>Dónde buscar</legend>
+        <legend>${ic('user')} Dónde buscar (tus links)</legend>
         <div data-links>${linkRowsHtml(x?.links || [])}</div>
         <button type="button" class="btn ghost sm" data-add-link>${ic('plus')} Otra tienda</button>
       </fieldset>
+      ${researchFieldsetHtml(x, false)}
       ${imageFieldHtml(x?.image || '', x?.emoji || '✨')}
       <p class="error" id="form-error" hidden></p>
       <footer>
@@ -1071,6 +1401,7 @@ function openInterestForm(id) {
   );
   const form = $('#interest-form');
   const getUpload = wireFormExtras(form, x?.emoji || '✨');
+  wireResearch(form, false);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -1088,12 +1419,15 @@ function openInterestForm(id) {
       btn.textContent = 'Reintentar';
       return showFormError(`No se pudo subir la foto: ${ghErrorText(err)}.`);
     }
+    const picks = readPicks(form);
     const fields = {
       title,
       emoji: String(fd.get('emoji')).trim(),
       description: String(fd.get('description')).trim(),
       links: readLinks(form),
       image,
+      picks,
+      research: researchFromForm(form, x, picks),
     };
     const oldImage = x?.image;
     dlg.close();
@@ -1292,9 +1626,9 @@ async function showRevealed() {
     const name = it ? esc(it.title) : '<em>Artículo eliminado</em>';
     const tag = it?.archived ? ' <span class="tag">archivado</span>' : '';
     return `<div class="arow" data-rid="${esc(id)}">
-        <div class="arow-main"><strong>${name}${tag}</strong><small>${r.by ? `por ${esc(r.by)}` : 'sin nombre'} · ${esc(
-          fmtDate(r.at),
-        )}</small></div>
+        <div class="arow-main"><strong>${name}${tag}</strong><small>${r.by ? `por ${esc(r.by)}` : 'sin nombre'} · ${esc(fmtDate(r.at))}${
+          r.opt ? ` · ${esc(r.opt)}` : ''
+        }</small></div>
         <button type="button" class="btn ghost sm" data-unreserve="${esc(id)}">Quitar separado</button>
       </div>`;
   });
@@ -1362,6 +1696,7 @@ const ACTIONS = {
   'mode-guest': switchToGuest,
   'mode-owner': () => setViewer('owner'),
   add: () => (state.tab === 'wishlist' ? openItemForm() : openInterestForm()),
+  detail: (id, el) => openDetail(el.dataset.kind || 'item', id),
   'edit-item': (id) => openItemForm(id),
   'edit-interest': (id) => openInterestForm(id),
   'archive-item': archiveItem,
@@ -1369,7 +1704,10 @@ const ACTIONS = {
   'delete-item': deleteItem,
   'delete-interest': deleteInterest,
   reserve: openReserve,
-  release: releaseReservation,
+  release(id) {
+    if (dlg.open) dlg.close();
+    releaseReservation(id);
+  },
   sort(_id, el) {
     const key = el.dataset.key;
     state.sort = state.sort.key === key ? state.sort : { key, dir: 'asc' };
@@ -1435,6 +1773,10 @@ function bindEvents() {
   }, 180_000);
   window.addEventListener('hashchange', () => {
     if (location.hash === '#admin' && !state.owner) openLogin();
+    else if (location.hash.startsWith('#ver-') && !dlg.open) {
+      const id = location.hash.slice(5);
+      openDetail(findInterest(id) ? 'interest' : 'item', id);
+    }
   });
 }
 
@@ -1458,9 +1800,14 @@ async function boot() {
     state.owner = true;
     state.viewer = 'owner';
   }
+  state.booted = true;
   renderAll();
   document.body.classList.add('ready');
   if (location.hash === '#admin' && !state.owner) openLogin();
+  else if (location.hash.startsWith('#ver-')) {
+    const id = location.hash.slice(5);
+    openDetail(findInterest(id) ? 'interest' : 'item', id);
+  }
   refreshReservations();
 }
 

@@ -21,14 +21,14 @@ export function createReservations(store) {
     async list() {
       return (await store.loadReservations()).map;
     },
-    reserve(id, by) {
+    reserve(id, by, opt = '') {
       return withRetry((map) => {
         if (map.has(id)) {
           const err = new Error('Ya estaba separado');
           err.code = 'taken';
           throw err;
         }
-        map.set(id, { by, at: new Date().toISOString() });
+        map.set(id, { by, at: new Date().toISOString(), ...(opt ? { opt } : {}) });
       });
     },
     release(id) {
