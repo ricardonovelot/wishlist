@@ -108,8 +108,13 @@ Put the long version (comparisons, fit notes, what was ruled out) in `investigac
 
 Aim for Wirecutter quality: picks a careful expert would stand behind, for this owner.
 
-1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` (what the owner wants it for).
+1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` and `note` (what the owner wants it for).
    «Lo pendiente» = items with `research.status == "pending"`. A new name = create the item first.
+   First ask whether a simpler or more ingenious solution exists: not buying, using what the owner already has,
+   doing it themselves, or one thing that replaces several (their example: door frames or trees instead of a
+   pull-up bar). If there is one, tell the owner first and note it in `investigaciones.md`; also flag items that
+   overlap or sets bigger than needed. «La idea no es comprar por comprar y más bien ser más libre al tener menos»
+   (the owner asked for this on 2026-12-13). Don't remove items yourself: propose it.
 2. Research for real: expert reviews and long-term tests, makers, owner forums, and stores in the owner's region.
    Compare several candidates before choosing. Weigh what `perfil.md` says; respect «Confirmado», use «Por confirmar» with care.
 3. Open every pick's product page. Check that it is in stock and copy the price you see. Never invent or guess a price.
