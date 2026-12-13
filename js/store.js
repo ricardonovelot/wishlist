@@ -22,9 +22,14 @@ export function createStore({ data, demo }) {
     `/repos/${data.owner}/${data.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
 
   async function api(path, { method = 'GET', body, accept } = {}) {
+    // A read on a bad connection can hang with no answer: give up after 20 s so the page can say so.
+    // Writes have no limit, because a write cut off on our side may still be saved on GitHub.
+    const ctrl = method === 'GET' ? new AbortController() : null;
+    const timer = ctrl && setTimeout(() => ctrl.abort(), 20000);
     const res = await fetch('https://api.github.com' + path, {
       method,
       cache: 'no-store',
+      signal: ctrl?.signal,
       headers: {
         Accept: accept || 'application/vnd.github+json',
         Authorization: 'Bearer ' + token,
@@ -32,7 +37,7 @@ export function createStore({ data, demo }) {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-    });
+    }).finally(() => clearTimeout(timer));
     if (!res.ok) {
       let msg = res.statusText;
       try {

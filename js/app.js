@@ -1,5 +1,5 @@
 import { DATA } from './config.js';
-import { $, $$, esc, normUrl, normImage, hostLabel, uid, today, LS, hashPassword } from './util.js';
+import { $, $$, esc, normUrl, normImage, hostLabel, uid, today, LS, hashPassword, sleep } from './util.js';
 import { createStore } from './store.js';
 import { createReservations } from './reservations.js';
 
@@ -665,13 +665,34 @@ function researchHtml(x) {
 
 /* ------------------------------------------------------------------ drag & drop */
 
+// SortableJS comes from a CDN. Only the owner drags cards, so it loads on demand: a slow CDN
+// must never keep guests from seeing the list.
+let sortableLoad = null;
+function loadSortable() {
+  sortableLoad ||= new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js';
+    s.async = true;
+    s.onload = () => resolve(true);
+    s.onerror = () => {
+      sortableLoad = null; // try again on the next render
+      resolve(false);
+    };
+    document.head.append(s);
+  });
+  return sortableLoad;
+}
+
 function initSortable(el) {
   if (el._sortable) {
     el._sortable.destroy();
     el._sortable = null;
   }
-  if (!state.owner || !window.Sortable) return;
-  if (!canDragItems()) return;
+  if (!state.owner || !canDragItems()) return;
+  if (!window.Sortable) {
+    loadSortable().then((ok) => ok && el.isConnected && !el._sortable && initSortable(el));
+    return;
+  }
   el._sortable = window.Sortable.create(el, {
     handle: '.drag-handle',
     draggable: '.card',
@@ -783,6 +804,7 @@ function retrySave() {
 
 function ghErrorText(e) {
   if (!navigator.onLine) return 'sin conexión';
+  if (e.name === 'AbortError') return 'la conexión tardó demasiado';
   if (e.rateLimited) return 'demasiadas visitas en esta hora; intenta en un rato';
   if (e.status === 401) return 'la llave de GitHub ya no es válida o expiró';
   if (e.status === 403) return 'la llave de GitHub no tiene permiso de escritura';
@@ -1586,6 +1608,7 @@ async function share() {
 
 const ACTIONS = {
   share,
+  reload: () => location.reload(),
   login: openLogin,
   logout,
   settings: openSettings,
@@ -1678,20 +1701,34 @@ async function boot() {
     $('#main').innerHTML = `<div class="empty">${html}</div>`;
     document.body.classList.add('ready');
   };
+  const retry = '<button class="btn ghost sm" data-action="reload">Volver a intentar</button>';
   if (!store.ready) return stop('<p>🎁 La lista se está preparando. Vuelve en un rato.</p>');
   try {
-    const r = await store.loadList();
+    let r;
+    try {
+      r = await store.loadList();
+    } catch (e) {
+      // A dropped or slow connection often works on the second try; GitHub's own errors (4xx) don't.
+      if (e.status) throw e;
+      await sleep(1500);
+      r = await store.loadList();
+    }
     state.data = normalize(r.data);
     state.sha = r.sha;
   } catch (e) {
-    return stop(`<p>No se pudo cargar la lista: ${esc(ghErrorText(e))}.</p><p><small>Intenta de nuevo en un momento.</small></p>`);
+    return stop(`<p>No se pudo cargar la lista: ${esc(ghErrorText(e))}.</p>${retry}`);
   }
   if (isOwnerRemembered()) {
     state.owner = true;
     state.viewer = 'owner';
   }
   state.booted = true;
-  renderAll();
+  try {
+    renderAll();
+  } catch (e) {
+    console.error(e);
+    return stop(`<p>La lista no se pudo mostrar.</p>${retry}`);
+  }
   document.body.classList.add('ready');
   if (location.hash === '#admin' && !state.owner) openLogin();
   else if (location.hash.startsWith('#ver-')) {

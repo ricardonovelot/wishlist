@@ -123,6 +123,10 @@ Aim for Wirecutter quality: picks a careful expert would stand behind, for this 
 
 - `js/app.js`: UI, render, owner CRUD, password login, drag & drop (SortableJS), guest reservations.
 - `js/store.js`: GitHub contents API client for `wishlist-data`; demo store in localStorage.
+- Loading: `main` stays hidden until `body.ready`, so every start path must end in `renderAll()` or a message.
+  Reads give up after 20 s and the list is retried once; an inline script in `index.html` offers a reload after
+  25 s if the app never starts. SortableJS (CDN) loads on demand for the owner only: never put a blocking
+  third-party script before `js/app.js` (module scripts wait for `defer` scripts).
 - `js/reservations.js`: reserve/release with re-read and retry on conflicts.
 - `scripts/setup-key.mjs`: owner runs it to store a new token.
 - `demo/list.json`: sample data for demo mode only.

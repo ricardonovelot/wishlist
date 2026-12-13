@@ -14,7 +14,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&display=swap">
   <link rel="stylesheet" href="css/styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" defer></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -29,6 +28,8 @@
       Compartir
     </button>
   </header>
+
+  <div id="loading" class="loading" role="status"><span class="spin"></span> Cargando la lista…</div>
 
   <main id="main">
     <section id="panel-wishlist" aria-label="Lista de deseos">
@@ -55,5 +56,17 @@
   <dialog id="dlg"></dialog>
   <dialog id="dlg-confirm" class="small"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // Safety net outside the app: if it never starts (a file that didn't arrive, a very slow
+    // connection), offer a reload instead of an empty page.
+    setTimeout(function () {
+      if (document.body.classList.contains('ready')) return;
+      var el = document.getElementById('loading');
+      if (el)
+        el.innerHTML =
+          'La lista está tardando en cargar. <button class="btn ghost sm" type="button" onclick="location.reload()">Volver a intentar</button>';
+    }, 25000);
+  </script>
 </body>
 </html>
