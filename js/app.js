@@ -135,6 +135,7 @@ function normalize(d) {
       p.currency = /^[A-Z]{3}$/.test(p.currency || '') ? p.currency : '';
       p.links = Array.isArray(p.links) ? p.links.filter((l) => l && l.url) : [];
     }
+    if (typeof x.note !== 'string') delete x.note; // owner-only context for research; never rendered
     if (x.research && typeof x.research !== 'object') x.research = null;
     if (x.research)
       x.research.guide = Array.isArray(x.research.guide)
@@ -1176,7 +1177,7 @@ function researchFieldsetHtml(x, isNew) {
       <label class="check"><input type="checkbox" name="askResearch" ${ask ? 'checked' : ''}> Pedir ${
         picks.length ? 'una nueva ' : ''
       }investigación a Claude</label>
-      <p class="tiny muted">Escribe en el comentario qué buscas o qué te importa. Luego dile a Claude: «investiga lo pendiente».${
+      <p class="tiny muted">Escribe en la nota para Claude qué buscas o qué te importa. Luego dile a Claude: «investiga lo pendiente».${
         r?.date ? ` Última investigación: ${esc(fmtDate(r.date + 'T12:00:00'))}.` : ''
       }</p>
       ${picks.length ? `<div data-picks>${picks.map(pickEditHtml).join('')}</div>` : ''}
@@ -1296,10 +1297,16 @@ function openItemForm(id) {
       <label>Nombre
         <input name="title" required maxlength="140" value="${esc(it?.title || '')}" placeholder="Ej. Donabe japonés" autofocus>
       </label>
-      <label>Comentario
-        <textarea name="comment" rows="3" maxlength="600" placeholder="Para qué lo quieres, talla, color, qué te importa…">${esc(
+      <label>Comentario para invitados
+        <textarea name="comment" rows="2" maxlength="600" placeholder="Solo lo que ayuda a comprar bien: talla, medida, color…">${esc(
           it?.comment || '',
         )}</textarea>
+      </label>
+      <label>Nota para Claude
+        <textarea name="note" rows="3" maxlength="1500" placeholder="Para qué lo quieres, qué te importa, dudas…">${esc(
+          it?.note || '',
+        )}</textarea>
+        <small class="tiny muted">No se muestra en la lista: solo la ves aquí y la usa Claude al investigar.</small>
       </label>
       <div class="row">
         <label>Precio (si ya lo sabes, ${esc(S().currency)})
@@ -1361,6 +1368,7 @@ function openItemForm(id) {
       links: readLinks(form),
       image,
       comment: String(fd.get('comment')).trim(),
+      note: String(fd.get('note') || '').trim(),
       picks,
       research: researchFromForm(form, it, picks),
     };

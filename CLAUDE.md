@@ -29,13 +29,19 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
   "price": 1299,               // number in settings.currency, or null
   "links": [{ "label": "Amazon", "url": "https://..." }],   // label optional
   "image": "",                 // "", an https URL, or "images/<file>.jpg" in wishlist-data
-  "comment": "Talla M, color negro",
+  "comment": "Talla M, color negro",   // shown to everyone: only what helps a guest buy right
+  "note": "",                  // owner-only context for research; never shown in the list (edit form only)
   "createdAt": "YYYY-MM-DD",   // shows a "Nuevo" badge for 21 days
   "archived": false,           // true = "ya lo tengo": hidden from guests
   "picks": [],                 // researched options, see below
   "research": null             // see below
 }
 ```
+
+`comment` is read by guests. Put in it only what a guest needs to buy the right thing: size, measures, color,
+material, the model or store the owner already chose. Never the owner's reasons, doubts, plans, what they own now,
+or how they live («para fingerpicking», «no sé si…», «los míos son del mercado»): that goes in `note` and `perfil.md`.
+Leave `comment` empty rather than fill it with context. (The owner asked for this on 2026-12-13.)
 
 `price` is the owner's own price. Leave it `null` when there are picks: the site shows the picks' price range
 and sorts by the top pick's price.
