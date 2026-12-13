@@ -25,7 +25,7 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
 ```json
 {
   "id": "k3j2a1lq8x",          // [a-z0-9], unique
-  "title": "Nombre del artículo",
+  "title": "Nombre del artículo",   // a clean product name, not the owner's literal words
   "price": 1299,               // number in settings.currency, or null
   "links": [{ "label": "Amazon", "url": "https://..." }],   // label optional
   "image": "",                 // "", an https URL, or "images/<file>.jpg" in wishlist-data
@@ -37,6 +37,10 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
   "research": null             // see below
 }
 ```
+
+`title` is a plain product name, as a store would write it («Guitarra chica», «Donabe para arroz»). Not the owner's
+literal words, and no parentheses with alternatives, doubts or specs («(o equivalente)», «(no ukelele)», «(8 piezas)»):
+specs go in `comment`. (The owner asked for this on 2026-12-13.)
 
 `comment` is read by guests. Put in it only what a guest needs to buy the right thing: size, measures, color,
 material, the model or store the owner already chose. Never the owner's reasons, doubts, plans, what they own now,

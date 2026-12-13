@@ -46,7 +46,7 @@ const state = {
   data: { settings: { ...DEFAULT_SETTINGS }, items: [] },
   sha: null,
   sort: LS.get('sort', { key: 'priority', dir: 'asc' }),
-  hideReserved: LS.get('hideReserved', false),
+  showReserved: LS.get('showReserved', false), // guests: gifts others reserved stay hidden unless they ask
   viewer: LS.get('viewer', null), // 'guest' | 'owner' | null (not chosen yet)
   owner: false, // true after typing the editor password (editor mode)
   reservations: new Map(), // only filled in guest mode
@@ -344,7 +344,8 @@ function renderWishlist() {
   } else if (state.sort.dir === 'desc') {
     list.reverse();
   }
-  if (guest && state.hideReserved) list = list.filter((i) => !state.reservations.has(i.id));
+  // A guest's own reservations stay visible, so a gift doesn't vanish right after «Lo regalo yo».
+  if (guest && !state.showReserved) list = list.filter((i) => !state.reservations.has(i.id) || state.mine.has(i.id));
 
   $('#toolbar').innerHTML = `
     <div class="seg" role="group" aria-label="Ordenar por">
@@ -354,9 +355,9 @@ function renderWishlist() {
     <button class="btn ghost sm" data-action="sort-dir" title="Invertir orden">${ic('sort')} ${sortLabel()}</button>
     ${
       guest
-        ? `<label class="check"><input type="checkbox" data-action="hide-reserved" ${
-            state.hideReserved ? 'checked' : ''
-          }> Ocultar separados</label>`
+        ? `<label class="check"><input type="checkbox" data-action="show-reserved" ${
+            state.showReserved ? 'checked' : ''
+          }> Mostrar separados</label>`
         : ''
     }
     <span class="meta">${total} ${total === 1 ? 'artículo' : 'artículos'}${
@@ -391,16 +392,16 @@ function modeNoteHtml() {
     return tips.join('');
   }
   if (isGuest())
-    return `<div class="note">${ic('gift')}<span><strong>Modo invitado.</strong> Ves qué regalos ya están separados. Toca «Lo regalo yo» para separar uno; ${esc(
+    return `<div class="note">${ic('gift')}<span><strong>Modo invitado.</strong> Toca «Lo regalo yo» para separar un regalo; ${esc(
       ownerRef(),
-    )} no lo verá.</span></div>`;
+    )} no lo verá. Los que ya separó alguien más están ocultos.</span></div>`;
   if (state.viewer === 'owner')
     return `<div class="note muted">${ic('lock')}<span>Los regalos separados están ocultos en este dispositivo.</span></div>`;
   return '';
 }
 
 function emptyWishlistHtml(total) {
-  if (total && state.hideReserved) return `<div class="empty">🎉 Todo lo de la lista ya está separado.</div>`;
+  if (total && !state.showReserved) return `<div class="empty">🎉 Todo lo de la lista ya está separado.</div>`;
   if (state.owner)
     return `<div class="empty"><p>Tu lista está vacía.</p><button class="btn primary" data-action="add">${ic(
       'plus',
@@ -1663,9 +1664,9 @@ function bindEvents() {
     fn(el.dataset.id, el);
   });
   document.addEventListener('change', (e) => {
-    if (e.target.matches('[data-action="hide-reserved"]')) {
-      state.hideReserved = e.target.checked;
-      LS.set('hideReserved', state.hideReserved);
+    if (e.target.matches('[data-action="show-reserved"]')) {
+      state.showReserved = e.target.checked;
+      LS.set('showReserved', state.showReserved);
       renderWishlist();
     }
   });
