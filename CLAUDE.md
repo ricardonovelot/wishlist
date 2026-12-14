@@ -49,6 +49,8 @@ Leave `comment` empty rather than fill it with context. (The owner asked for thi
 
 `price` is the owner's own price. Leave it `null` when there are picks: the site shows the picks' price range
 and sorts by the top pick's price.
+Exception: when the owner gave their own product (in `links`) and asked for other suggestions, keep its price
+in `price` (in `settings.currency`) and add the picks as alternatives with no `top` tier: the owner's choice is the main one.
 
 The site no longer has «Intereses» (the owner dropped them, 2026-12-12): everything is a wishlist item.
 Do not add to `interests`. An old `interests` array in `list.json` is ignored by the site and kept as it is on save.
