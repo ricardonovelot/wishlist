@@ -6,6 +6,7 @@ export const DATA = {
   branch: 'main',
   listPath: 'list.json',
   reservationsPath: 'reservations.json',
+  questionsPath: 'preguntas.json', // Claude's questions for the owner; only editor mode reads it
 };
 
 // Enlace para crear la llave con el formulario de GitHub ya lleno.

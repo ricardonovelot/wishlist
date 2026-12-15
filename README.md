@@ -23,6 +23,7 @@ Todo vive en GitHub. No hay servidor ni otros servicios.
 | Fotos subidas desde el sitio | `images/` en `wishlist-data` |
 | Regalos separados | `reservations.json` en `wishlist-data`, codificado para no leerlo por accidente |
 | Lo que Claude sabe de tus gustos | `perfil.md` en `wishlist-data` (no se ve en el sitio) |
+| Preguntas de Claude y tus respuestas | `preguntas.json` en `wishlist-data`; las respondes con el botón «Preguntas» del modo editor, o en `/#preguntas` |
 
 El sitio lee y escribe en `wishlist-data` con una llave de GitHub guardada, ofuscada, en `js/keys.js`.
 

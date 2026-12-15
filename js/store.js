@@ -3,6 +3,7 @@
 // - list.json: items, interests, settings (order of items = priority)
 // - reservations.json: guests' "separado" marks, base64-encoded so nobody reads them by accident
 // - images/: photos uploaded from the site
+// - preguntas.json: Claude's questions for the owner and his answers (editor mode only)
 // Demo mode (localhost + ?demo) keeps everything in localStorage instead.
 import { KEY } from './keys.js';
 import { b64EncodeUtf8, b64DecodeUtf8, sleep } from './util.js';
@@ -96,6 +97,19 @@ export function createStore({ data, demo }) {
       const encoded = { v: 1, nota: 'Regalos separados. Codificado a propósito.', d: b64EncodeUtf8(JSON.stringify(Object.fromEntries(map))) };
       return putFile(data.reservationsPath, b64EncodeUtf8(JSON.stringify(encoded) + '\n'), sha, 'Actualizar');
     },
+    /** Claude's questions for the owner. A missing file means there are none yet. */
+    async loadQuestions() {
+      try {
+        const { text, sha } = await getJson(data.questionsPath);
+        return { data: JSON.parse(text), sha };
+      } catch (e) {
+        if (e.status === 404) return { data: { questions: [] }, sha: null };
+        throw e;
+      }
+    },
+    saveQuestions(doc, sha, message) {
+      return putFile(data.questionsPath, b64EncodeUtf8(JSON.stringify(doc, null, 2) + '\n'), sha, message);
+    },
     /** Commits a JPEG and returns the path to store in the item. */
     async uploadImage(path, base64) {
       await putFile(path, base64, null, `Subir imagen ${path}`);
@@ -127,6 +141,7 @@ export function createStore({ data, demo }) {
 function createDemoStore() {
   const KEY_LIST = 'wl.demo.data';
   const KEY_RES = 'wl.demo.res';
+  const KEY_Q = 'wl.demo.questions';
   return {
     demo: true,
     ready: true,
@@ -148,6 +163,17 @@ function createDemoStore() {
     async saveReservations(map) {
       await sleep(200);
       localStorage.setItem(KEY_RES, JSON.stringify(Object.fromEntries(map)));
+      return 'demo';
+    },
+    async loadQuestions() {
+      const saved = localStorage.getItem(KEY_Q);
+      if (saved) return { data: JSON.parse(saved), sha: 'demo' };
+      const res = await fetch(`demo/preguntas.json?t=${Date.now()}`, { cache: 'no-store' });
+      return { data: res.ok ? await res.json() : { questions: [] }, sha: 'demo' };
+    },
+    async saveQuestions(doc) {
+      await sleep(250);
+      localStorage.setItem(KEY_Q, JSON.stringify(doc));
       return 'demo';
     },
     async uploadImage(_path, _base64, dataUrl) {

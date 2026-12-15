@@ -1,0 +1,45 @@
+{
+  "nota": "Preguntas de ejemplo para el modo demo.",
+  "questions": [
+    {
+      "id": "demo-madera",
+      "topic": "Utensilios de madera",
+      "itemId": "madera7k2p",
+      "q": "¿Prefieres utensilios tallados en México?",
+      "help": "Las piezas talladas a mano suelen ser más cortas.",
+      "fields": [{ "key": "a", "type": "choice", "options": ["Sí, mexicanos", "Me da igual", "No"] }],
+      "askedAt": "2026-12-14"
+    },
+    {
+      "id": "demo-uso",
+      "topic": "Playera",
+      "q": "¿Para qué la usas, y cuántas quieres?",
+      "fields": [
+        { "key": "uso", "label": "¿Cuándo la usas?", "type": "multi", "options": ["En casa", "Para dormir", "Para hacer ejercicio"] },
+        { "key": "cuantas", "label": "¿Cuántas quieres?", "type": "choice", "options": ["1", "2", "3"] }
+      ],
+      "askedAt": "2026-12-14"
+    },
+    {
+      "id": "demo-medidas",
+      "topic": "Medidas",
+      "q": "¿Cuánto mide tu pie y cuál es tu talla de siempre?",
+      "help": "Marca en una hoja del talón a la punta del dedo más largo.",
+      "fields": [
+        { "key": "largo", "label": "Largo del pie", "type": "number", "unit": "cm", "placeholder": "Ej. 26.5" },
+        { "key": "talla", "label": "Tu talla de siempre", "type": "text", "placeholder": "Ej. 9.5 EE. UU." }
+      ],
+      "askedAt": "2026-12-14"
+    },
+    {
+      "id": "demo-hecha",
+      "topic": "Cobija",
+      "q": "¿La cobija es para el sofá o para la cama?",
+      "fields": [{ "key": "a", "type": "choice", "options": ["Sofá", "Cama"] }],
+      "askedAt": "2026-12-12",
+      "answer": { "a": "Cama", "note": "Uso cama queen.", "at": "2026-12-12T18:00:00.000Z" },
+      "done": "2026-12-12",
+      "result": "Cambié la cobija a tamaño queen."
+    }
+  ]
+}

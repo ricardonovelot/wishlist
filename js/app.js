@@ -53,6 +53,8 @@ const state = {
   mine: new Set(LS.get('mine', [])), // reservations made from this device
   status: { kind: 'idle' },
   archivedOpen: false,
+  view: 'list', // 'list' | 'questions' (Claude's questions, editor mode only)
+  q: { doc: null, sha: null, loading: false, error: null, saving: false },
 };
 
 const store = createStore({ data: DATA, demo: DEMO });
@@ -66,6 +68,7 @@ const ownerRef = () => ownerName() || 'el dueño de la lista';
 const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // Everyone is a guest, except on devices where the owner signed in once (viewer = 'owner').
 const isGuest = () => !state.owner && state.viewer !== 'owner';
+const inQuestions = () => state.owner && state.view === 'questions';
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const canDragItems = () => state.owner && state.sort.key === 'priority' && state.sort.dir === 'asc';
 const findItem = (id) => state.data.items.find((i) => i.id === id);
@@ -287,8 +290,11 @@ function renderAll() {
   $('#subtitle').hidden = !s.subtitle;
   renderOwnerBar();
   renderWishlist();
+  $('#panel-wishlist').hidden = inQuestions();
+  $('#panel-questions').hidden = !inQuestions();
+  if (!questionsBusy()) renderQuestions();
   renderFooter();
-  $('#fab').hidden = !state.owner;
+  $('#fab').hidden = !state.owner || inQuestions();
   $('#demo-flag').hidden = !DEMO;
   hydrateImages();
 }
@@ -302,6 +308,9 @@ function renderOwnerBar() {
       <span class="ob-title">${ic('pencil')} Modo editor</span>
       <span id="save-status" class="status" role="status">${statusHtml()}</span>
       <span class="spacer"></span>
+      <button class="ob-btn" data-action="${inQuestions() ? 'list' : 'questions'}" aria-pressed="${inQuestions()}">${ic(
+        'chat',
+      )}<span>Preguntas</span><b class="ob-count" id="ob-q-count">${state.q.doc ? openQuestions().length || '' : ''}</b></button>
       <button class="ob-btn" data-action="reveal">${ic('eye')}<span>Ver separados</span></button>
       <button class="ob-btn" data-action="settings">${ic('sliders')}<span>Ajustes</span></button>
       <button class="ob-btn" data-action="logout">${ic('logout')}<span>Salir</span></button>
@@ -376,6 +385,13 @@ function renderWishlist() {
 function modeNoteHtml() {
   if (state.owner) {
     const tips = [];
+    const open = state.q.doc ? openQuestions().length : 0;
+    if (open)
+      tips.push(
+        `<div class="note">${ic('chat')}<span>Claude tiene ${open} ${
+          open === 1 ? 'pregunta' : 'preguntas'
+        } para ti. <button class="link" data-action="questions">Responder</button></span></div>`,
+      );
     const pending = activeItems().filter(isPending).length;
     if (pending)
       tips.push(
@@ -815,8 +831,9 @@ function ghErrorText(e) {
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (pendingOps.length || saving || failedOps.length) {
+  if (pendingOps.length || saving || failedOps.length || qDirty.size || state.q.saving) {
     flush();
+    flushAnswers();
     e.preventDefault();
   }
 });
@@ -963,7 +980,9 @@ function enterOwnerMode() {
   LS.set('viewer', 'owner');
   state.reservations = new Map();
   if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
+  if (location.hash === '#preguntas') state.view = 'questions';
   renderAll();
+  loadQuestions();
 }
 
 function openLogin() {
@@ -1046,6 +1065,358 @@ async function logout() {
   if (pendingOps.length || saving) await flush();
   LS.del('ownerHash');
   location.reload();
+}
+
+/* ------------------------------------------------------------------ owner: Claude's questions */
+
+// Claude leaves questions for the owner in preguntas.json (data repo); only editor mode loads or shows them.
+// A question: { id, topic?, itemId?, q, help?, fields: [{ key, label?, type, options?, unit?, placeholder? }],
+//   answer?: { [key]: value, note?, at }, done?: 'YYYY-MM-DD', result?: 'what Claude did with the answer' }
+// type: 'choice' (one option), 'multi' (several), 'number' (with a unit) or 'text'. No fields = one text answer.
+// The doc is saved back as it came, plus the answers: Claude's own fields are never rewritten here.
+const Q_TYPES = ['choice', 'multi', 'number', 'text'];
+
+const questions = () => (state.q.doc?.questions || []).filter((q) => q && q.id && q.q);
+const findQ = (id) => questions().find((q) => q.id === id);
+const isFilled = (v) => (Array.isArray(v) ? v.length > 0 : String(v ?? '').trim() !== '');
+
+function fieldsOf(q) {
+  const raw = Array.isArray(q.fields) && q.fields.length ? q.fields : [{ key: 'a', options: q.options }];
+  return raw
+    .filter((f) => f && f.key)
+    .map((f) => {
+      const options = Array.isArray(f.options) ? f.options.map(String) : [];
+      return { ...f, options, type: Q_TYPES.includes(f.type) ? f.type : options.length ? 'choice' : 'text' };
+    });
+}
+
+const isAnswered = (q) =>
+  !!q.answer && (fieldsOf(q).some((f) => isFilled(q.answer[f.key])) || isFilled(q.answer.note));
+const openQuestions = () => questions().filter((q) => !q.done && !isAnswered(q));
+
+let qTimer = null;
+let qChain = Promise.resolve();
+const qDirty = new Set();
+
+/** True while the owner is typing or an answer is not saved yet: a re-render then would lose it. */
+function questionsBusy() {
+  return qDirty.size > 0 || state.q.saving || !!document.activeElement?.closest?.('#questions');
+}
+
+async function loadQuestions() {
+  if (!state.owner || state.q.loading) return;
+  state.q.loading = true;
+  try {
+    const r = await store.loadQuestions();
+    const doc = r.data && typeof r.data === 'object' ? r.data : {};
+    if (!Array.isArray(doc.questions)) doc.questions = [];
+    state.q.doc = doc;
+    state.q.sha = r.sha;
+    state.q.error = null;
+  } catch (e) {
+    state.q.error = ghErrorText(e);
+  } finally {
+    state.q.loading = false;
+  }
+  renderQCount();
+  renderQuestions();
+}
+
+/** The open-questions count lives in the editor bar and in the note above the list. */
+function renderQCount() {
+  const n = state.q.doc ? openQuestions().length : 0;
+  const el = $('#ob-q-count');
+  if (el) el.textContent = n || '';
+  if (state.booted) $('#mode-note').innerHTML = modeNoteHtml();
+}
+
+function renderQuestions() {
+  const el = $('#questions');
+  if (!state.owner) {
+    el.innerHTML = '';
+    return;
+  }
+  if (!state.q.doc) {
+    el.innerHTML = state.q.error
+      ? `<div class="empty"><p>No se pudieron cargar las preguntas: ${esc(
+          state.q.error,
+        )}.</p><button class="btn ghost sm" data-action="reload-questions">Reintentar</button></div>`
+      : '<div class="empty"><p>Cargando preguntas…</p></div>';
+    return;
+  }
+  const live = questions().filter((q) => !q.done);
+  const done = questions().filter((q) => q.done);
+  el.innerHTML = `
+    <div class="q-wrap">
+      <button type="button" class="btn ghost sm q-back" data-action="list">← Volver a la lista</button>
+      <header class="q-intro">
+        <h2>Preguntas de Claude</h2>
+        <p>Responde las que sepas. Cada respuesta se guarda sola. Cuando termines, dile a Claude «revisa mis respuestas».</p>
+        ${
+          live.length
+            ? `<div class="q-progress"><div class="q-bar"><span id="q-bar"></span></div><span id="q-count"></span></div>`
+            : ''
+        }
+      </header>
+      ${live.length ? live.map(questionCard).join('') : '<div class="empty"><p>🎉 No hay preguntas pendientes.</p></div>'}
+      ${done.length ? doneQuestionsHtml(done) : ''}
+    </div>`;
+  updateQProgress();
+  hydrateImages(el);
+}
+
+function updateQProgress() {
+  const live = questions().filter((q) => !q.done);
+  const answered = live.filter(isAnswered).length;
+  const bar = $('#q-bar');
+  if (bar) bar.style.width = `${live.length ? Math.round((answered / live.length) * 100) : 0}%`;
+  const count = $('#q-count');
+  if (count) count.textContent = `${answered} de ${live.length} respondidas`;
+  renderQCount();
+}
+
+function questionCard(q) {
+  const a = q.answer || {};
+  const it = q.itemId ? findItem(q.itemId) : null;
+  const fields = fieldsOf(q);
+  const answered = isAnswered(q);
+  return `<article class="qcard${answered ? ' is-answered' : ''}" data-qid="${esc(q.id)}">
+      <header class="q-head">
+        ${
+          it
+            ? `<button type="button" class="q-thumb" data-action="detail" data-id="${esc(it.id)}" title="Ver ${esc(
+                it.title,
+              )}">${imgHtml(coverImage(it), '🎁')}</button>`
+            : ''
+        }
+        <div class="q-title">
+          ${q.topic ? `<p class="eyebrow">${esc(q.topic)}</p>` : ''}
+          <h3>${esc(q.q)}</h3>
+          ${q.help ? `<p class="q-help">${esc(q.help)}</p>` : ''}
+        </div>
+        <span class="q-state">${qStateHtml(answered)}</span>
+      </header>
+      <div class="q-fields">${fields.map((f) => qFieldHtml(f, a[f.key], fields.length > 1)).join('')}</div>
+      <details class="q-note"${isFilled(a.note) ? ' open' : ''}>
+        <summary>${ic('chat')} Otra respuesta o un comentario</summary>
+        <textarea data-q-note rows="2" maxlength="1000" placeholder="Escribe lo que quieras">${esc(a.note || '')}</textarea>
+      </details>
+      <footer class="q-foot">
+        <span class="q-save" aria-live="polite"></span>
+        <button type="button" class="link small" data-q-clear${answered ? '' : ' hidden'}>Borrar respuesta</button>
+      </footer>
+    </article>`;
+}
+
+const qStateHtml = (answered) => (answered ? `${ic('check')} Respondida` : 'Sin responder');
+
+function qFieldHtml(f, v, many) {
+  const label = many && f.label ? `<span class="q-label">${esc(f.label)}</span>` : '';
+  const aria = f.label ? ` aria-label="${esc(f.label)}"` : '';
+  let ctl;
+  if (f.type === 'choice' || f.type === 'multi') {
+    const sel = f.type === 'multi' ? (Array.isArray(v) ? v : []) : [v];
+    ctl = `<div class="q-opts" role="group"${aria}>${f.options
+      .map(
+        (o) =>
+          `<button type="button" class="q-opt" data-q-opt="${esc(o)}" aria-pressed="${sel.includes(o)}">${
+            f.type === 'multi' ? `<span class="q-box" aria-hidden="true">${ic('check')}</span>` : ''
+          }${esc(o)}</button>`,
+      )
+      .join('')}</div>`;
+  } else if (f.type === 'number') {
+    ctl = `<div class="q-num"><input data-q-input inputmode="decimal" autocomplete="off" value="${esc(
+      v ?? '',
+    )}" placeholder="${esc(f.placeholder || '')}"${aria}>${f.unit ? `<span class="q-unit">${esc(f.unit)}</span>` : ''}</div>`;
+  } else {
+    ctl = `<input data-q-input autocomplete="off" maxlength="300" value="${esc(v ?? '')}" placeholder="${esc(
+      f.placeholder || 'Tu respuesta',
+    )}"${aria}>`;
+  }
+  return `<div class="q-field" data-key="${esc(f.key)}" data-type="${f.type}">${label}${ctl}</div>`;
+}
+
+function answerText(q) {
+  const a = q.answer || {};
+  const fields = fieldsOf(q);
+  const parts = fields
+    .map((f) => {
+      const v = a[f.key];
+      if (!isFilled(v)) return '';
+      const s = Array.isArray(v) ? v.join(', ') : `${v}${f.unit ? ` ${f.unit}` : ''}`;
+      return fields.length > 1 && f.label ? `${f.label}: ${s}` : s;
+    })
+    .filter(Boolean);
+  if (isFilled(a.note)) parts.push(a.note);
+  return parts.join(' · ');
+}
+
+function doneQuestionsHtml(done) {
+  return `<details class="archived q-done">
+      <summary>Ya resueltas (${done.length})</summary>
+      ${done
+        .map(
+          (q) => `<div class="arow"><div class="arow-main">
+              <strong>${esc(q.q)}</strong>
+              <small>Tu respuesta: ${esc(answerText(q) || '—')}</small>
+              ${q.result ? `<small>${ic('sparkle')} ${esc(q.result)}</small>` : ''}
+            </div></div>`,
+        )
+        .join('')}
+    </details>`;
+}
+
+/** Updates one card after its answer changed, without re-rendering (keeps focus and the keyboard open). */
+function refreshQCard(qid) {
+  const card = $(`[data-qid="${CSS.escape(qid)}"]`);
+  const q = findQ(qid);
+  if (!card || !q) return;
+  const answered = isAnswered(q);
+  card.classList.toggle('is-answered', answered);
+  $('.q-state', card).innerHTML = qStateHtml(answered);
+  $('[data-q-clear]', card).hidden = !answered;
+  updateQProgress();
+}
+
+function setAnswer(qid, key, value, delay) {
+  const q = findQ(qid);
+  if (!q) return;
+  const a = { ...(q.answer || {}) };
+  delete a.at;
+  if (isFilled(value)) a[key] = Array.isArray(value) ? value : String(value).trim();
+  else delete a[key];
+  if (Object.keys(a).length) q.answer = { ...a, at: new Date().toISOString() };
+  else delete q.answer;
+  refreshQCard(qid);
+  qDirty.add(qid);
+  setQSave(qid, 'pending');
+  clearTimeout(qTimer);
+  qTimer = setTimeout(flushAnswers, delay);
+}
+
+function pickOption(btn) {
+  const card = btn.closest('[data-qid]');
+  const field = btn.closest('[data-key]');
+  const q = findQ(card.dataset.qid);
+  if (!q) return;
+  const val = btn.dataset.qOpt;
+  const multi = field.dataset.type === 'multi';
+  const cur = q.answer?.[field.dataset.key];
+  let next;
+  if (multi) {
+    const arr = Array.isArray(cur) ? cur : [];
+    next = arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
+  } else {
+    next = cur === val ? '' : val; // a second tap on the chosen option clears it
+  }
+  for (const b of $$('[data-q-opt]', field))
+    b.setAttribute('aria-pressed', String(multi ? next.includes(b.dataset.qOpt) : b.dataset.qOpt === next));
+  setAnswer(q.id, field.dataset.key, next, 600);
+}
+
+function clearAnswer(qid) {
+  const q = findQ(qid);
+  if (!q) return;
+  delete q.answer;
+  const card = $(`[data-qid="${CSS.escape(qid)}"]`);
+  for (const b of $$('[data-q-opt]', card)) b.setAttribute('aria-pressed', 'false');
+  for (const i of $$('[data-q-input], [data-q-note]', card)) i.value = '';
+  $('.q-note', card).open = false;
+  refreshQCard(qid);
+  qDirty.add(qid);
+  setQSave(qid, 'pending');
+  flushAnswers();
+}
+
+function setQSave(qid, kind, err) {
+  const el = $(`[data-qid="${CSS.escape(qid)}"] .q-save`);
+  if (!el) return;
+  el.innerHTML =
+    kind === 'pending'
+      ? '<span class="dot"></span> Sin guardar'
+      : kind === 'saving'
+        ? 'Guardando…'
+        : kind === 'saved'
+          ? `${ic('check')} Guardado`
+          : kind === 'error'
+            ? `⚠️ No se guardó: ${esc(err)} <button type="button" class="link small" data-q-retry>Reintentar</button>`
+            : '';
+}
+
+function flushAnswers() {
+  clearTimeout(qTimer);
+  const ids = [...qDirty];
+  qDirty.clear();
+  if (!ids.length) return qChain;
+  qChain = qChain.then(() => persistAnswers(ids));
+  return qChain;
+}
+
+async function persistAnswers(ids) {
+  state.q.saving = true;
+  for (const id of ids) setQSave(id, 'saving');
+  const topics = [...new Set(ids.map((id) => findQ(id)?.topic || id))];
+  const message = `Responder: ${topics.join(', ')}`;
+  try {
+    try {
+      state.q.sha = await store.saveQuestions(state.q.doc, state.q.sha, message);
+    } catch (e) {
+      if (e.status !== 409 && e.status !== 422) throw e;
+      // Claude changed the file meanwhile (new questions, or results). Keep his version and put our answers on top.
+      const fresh = await store.loadQuestions();
+      const doc = fresh.data && typeof fresh.data === 'object' ? fresh.data : {};
+      if (!Array.isArray(doc.questions)) doc.questions = [];
+      for (const q of doc.questions) {
+        const mine = q && findQ(q.id);
+        if (!mine || !(ids.includes(q.id) || qDirty.has(q.id))) continue;
+        if (mine.answer) q.answer = mine.answer;
+        else delete q.answer;
+      }
+      state.q.doc = doc;
+      state.q.sha = await store.saveQuestions(doc, fresh.sha, message);
+      if (!questionsBusy()) renderQuestions();
+      else updateQProgress();
+    }
+    for (const id of ids) setQSave(id, 'saved');
+  } catch (e) {
+    for (const id of ids) {
+      qDirty.add(id);
+      setQSave(id, 'error', ghErrorText(e));
+    }
+  } finally {
+    state.q.saving = false;
+  }
+  renderQCount();
+}
+
+function bindQuestions() {
+  const panel = $('#questions');
+  panel.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-q-opt]');
+    if (opt) return pickOption(opt);
+    const clear = e.target.closest('[data-q-clear]');
+    if (clear) return clearAnswer(clear.closest('[data-qid]').dataset.qid);
+    if (e.target.closest('[data-q-retry]')) flushAnswers();
+  });
+  panel.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.matches('[data-q-input], [data-q-note]')) return;
+    const key = t.matches('[data-q-note]') ? 'note' : t.closest('[data-key]').dataset.key;
+    setAnswer(t.closest('[data-qid]').dataset.qid, key, t.value, 1500);
+  });
+  panel.addEventListener('focusout', (e) => {
+    if (e.target.matches('[data-q-input], [data-q-note]')) flushAnswers();
+  });
+}
+
+/** Switches between the list and Claude's questions. #preguntas is the owner's own link to the questions. */
+function setView(view) {
+  state.view = view;
+  if (view === 'questions') history.replaceState(null, '', `${location.pathname}${location.search}#preguntas`);
+  else if (location.hash === '#preguntas') history.replaceState(null, '', location.pathname + location.search);
+  if (view === 'questions' && !state.q.doc) loadQuestions();
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 /* ------------------------------------------------------------------ owner: forms */
@@ -1625,6 +1996,9 @@ const ACTIONS = {
   'retry-save': retrySave,
   'mode-guest': switchToGuest,
   'mode-owner': () => setViewer('owner'),
+  questions: () => setView('questions'),
+  list: () => setView('list'),
+  'reload-questions': loadQuestions,
   add: () => openItemForm(),
   detail: (id) => openDetail(id),
   'edit-item': (id) => openItemForm(id),
@@ -1687,14 +2061,24 @@ function bindEvents() {
     true,
   );
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refreshReservations();
+    if (document.visibilityState === 'visible') {
+      refreshReservations();
+      // Claude may have added questions or results meanwhile.
+      if (state.owner && state.q.doc && !questionsBusy()) loadQuestions();
+    } else {
+      flushAnswers(); // phones often close a hidden tab without beforeunload
+    }
   });
+  bindQuestions();
   // All visitors share one GitHub key (5,000 requests per hour), so check only every 3 minutes.
   setInterval(() => {
     if (document.visibilityState === 'visible') refreshReservations();
   }, 180_000);
   window.addEventListener('hashchange', () => {
-    if (location.hash === '#admin' && !state.owner) openLogin();
+    if (location.hash === '#preguntas') {
+      if (state.owner) setView('questions');
+      else openLogin();
+    } else if (location.hash === '#admin' && !state.owner) openLogin();
     else if (location.hash.startsWith('#ver-') && !dlg.open) {
       const id = location.hash.slice(5);
       openDetail(id);
@@ -1730,6 +2114,7 @@ async function boot() {
   if (isOwnerRemembered()) {
     state.owner = true;
     state.viewer = 'owner';
+    if (location.hash === '#preguntas') state.view = 'questions';
   }
   state.booted = true;
   try {
@@ -1739,7 +2124,8 @@ async function boot() {
     return stop(`<p>La lista no se pudo mostrar.</p>${retry}`);
   }
   document.body.classList.add('ready');
-  if (location.hash === '#admin' && !state.owner) openLogin();
+  if (state.owner) loadQuestions();
+  if ((location.hash === '#admin' || location.hash === '#preguntas') && !state.owner) openLogin();
   else if (location.hash.startsWith('#ver-')) {
     const id = location.hash.slice(5);
     openDetail(id);

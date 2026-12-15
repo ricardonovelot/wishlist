@@ -6,7 +6,8 @@ Live at https://ricardonovelot.github.io/wishlist/
 All content lives in the **private** repo `ricardonovelot/wishlist-data`:
 `list.json` (items, settings), `images/`, `reservations.json` (guests' reservations),
 `perfil.md` (what Claude has learned about the owner's taste; read it before every research),
-`investigaciones.md` (long research notes; the site does not show it).
+`investigaciones.md` (long research notes; the site does not show it),
+`preguntas.json` (Claude's questions for the owner, and his answers; see below).
 The site reads and writes it with a fine-grained token stored obfuscated in `js/keys.js`
 (made by `scripts/setup-key.mjs`, which the owner runs). Low security on purpose; the owner chose this.
 
@@ -130,6 +131,40 @@ Aim for Wirecutter quality: picks a careful expert would stand behind, for this 
    dislike, why they like a store). Write each detail to `perfil.md` right away, and check whether it changes picks
    that are already published (for example a bed size makes a blanket too small).
 
+## Questions for the owner (`preguntas.json`)
+
+When you need something from the owner (a size, a choice, a detail of his home), put it in `preguntas.json` in
+wishlist-data instead of a long list in chat. He answers in the site, in editor mode: button «Preguntas» in the editor bar, or
+https://ricardonovelot.github.io/wishlist/#preguntas. Each answer saves itself as a commit `Responder: <tema>`.
+A short question you need right now can still go in chat.
+
+```json
+{
+  "id": "pie-talla",                 // [a-z0-9-], unique
+  "topic": "Zuecos Bedrock",         // short label above the question
+  "itemId": "o9slhz3ruc",            // optional: shows the item's photo; a tap opens its detail
+  "q": "¿Cuánto mide tu pie?",
+  "help": "One or two short sentences: why it matters or how to measure.",
+  "fields": [                        // one card can hold several fields
+    { "key": "largo", "label": "Largo del pie", "type": "number", "unit": "cm", "placeholder": "Ej. 26.5" },
+    { "key": "talla", "label": "Tu talla", "type": "text" },
+    { "key": "uso", "label": "¿Cuándo?", "type": "multi", "options": ["En casa", "Para dormir"] },
+    { "key": "a", "type": "choice", "options": ["Sí", "No", "No sé"] }   // label only when there are several fields
+  ],
+  "askedAt": "YYYY-MM-DD",
+  "answer": { "largo": "26.4", "uso": ["En casa"], "note": "free text", "at": "ISO time" },  // the site writes this
+  "done": "YYYY-MM-DD",              // you write this after acting on the answer
+  "result": "What you changed, one sentence for the owner."
+}
+```
+
+Every card also has a free «Otra respuesta o un comentario» box (`answer.note`). Numbers are saved as typed text.
+Never change `answer` yourself. Write questions to the owner as «tú», in short Spanish.
+
+«Revisa mis respuestas»: pull, take the questions with an `answer` and no `done`, and act on each one (picks, items,
+`perfil.md`). Then set `done` and `result` on each, commit `Revisar respuestas` and push, and tell the owner in a few lines
+what changed. Done questions stay in the file; the site shows them under «Ya resueltas».
+
 ## Do not
 
 - Do not read, decode, list or print `reservations.json`. The owner must not see what was reserved for them unless they open «Ver separados» on purpose.
@@ -145,7 +180,8 @@ Aim for Wirecutter quality: picks a careful expert would stand behind, for this 
   25 s if the app never starts. SortableJS (CDN) loads on demand for the owner only: never put a blocking
   third-party script before `js/app.js` (module scripts wait for `defer` scripts).
 - `js/reservations.js`: reserve/release with re-read and retry on conflicts.
+- Questions view (editor mode only): section «owner: Claude's questions» in `js/app.js`; `#preguntas` opens it.
 - `scripts/setup-key.mjs`: owner runs it to store a new token.
-- `demo/list.json`: sample data for demo mode only.
+- `demo/list.json`, `demo/preguntas.json`: sample data for demo mode only.
 - Item detail view: `#ver-<id>` opens it (shareable link).
 - Test locally: `python3 -m http.server 8765`, open `http://localhost:8765/?demo`.
