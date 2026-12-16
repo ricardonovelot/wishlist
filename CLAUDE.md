@@ -35,7 +35,8 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
   "createdAt": "YYYY-MM-DD",   // shows a "Nuevo" badge for 21 days
   "archived": false,           // true = "ya lo tengo": hidden from guests
   "picks": [],                 // researched options, see below
-  "research": null             // see below
+  "research": null,            // see below
+  "removedPicks": []           // only if the owner removed options on the site; see «Options the owner removes»
 }
 ```
 
@@ -107,11 +108,31 @@ Guests read `why` and `summary`: write them for anyone, in Spanish, without addr
 Keep them short: `why` at most 2 short sentences (about 30 words), `summary` at most 2 sentences.
 Put the long version (comparisons, fit notes, what was ruled out) in `investigaciones.md` in wishlist-data.
 
+### Options the owner removes
+
+In editor mode each option in the detail view has a trash button (the owner asked for this on 2026-12-16), with an
+optional «¿Por qué?». The site moves the option to the item's `removedPicks` and commits
+`Quitar opción: <option> (<item>)`. «Quitar esta opción» in the edit form records one too, without a reason.
+Removing the last option also clears `research`, unless it is `pending`.
+
+```json
+"removedPicks": [{ "name": "…", "store": "…", "url": "…", "price": 3306, "currency": "USD", "tier": "upgrade",
+                   "reason": "muy pesada", "at": "YYYY-MM-DD",
+                   "noted": "YYYY-MM-DD" }]   // only `noted` is yours; the site writes the rest
+```
+
+- Never suggest a removed option again for that item, and weigh the reasons in other research too.
+- Whenever you pull, act on records with no `noted`. Write the reason to `perfil.md` («Confirmado» when the owner gave
+  one; with none, at most a dated guess in «Por confirmar»). Fix a `summary` or `guide` that still mentions the option.
+  If the `top` went, tell the owner and propose a new research instead of promoting another option yourself.
+  Then set `noted` and commit it with your other changes. Never delete records.
+
 ## Researching (“investiga Japan Donabe”, “investiga lo pendiente”)
 
 Aim for Wirecutter quality: picks a careful expert would stand behind, for this owner.
 
-1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment` and `note` (what the owner wants it for).
+1. Pull `wishlist-data`. Read `perfil.md` and the item's `comment`, `note` (what the owner wants it for) and
+   `removedPicks` (options the owner rejected).
    «Lo pendiente» = items with `research.status == "pending"`. A new name = create the item first.
    First ask whether a simpler or more ingenious solution exists: not buying, using what the owner already has,
    doing it themselves, or one thing that replaces several (their example: door frames or trees instead of a
@@ -183,5 +204,6 @@ what changed. Done questions stay in the file; the site shows them under «Ya re
 - Questions view (editor mode only): section «owner: Claude's questions» in `js/app.js`; `#preguntas` opens it.
 - `scripts/setup-key.mjs`: owner runs it to store a new token.
 - `demo/list.json`, `demo/preguntas.json`: sample data for demo mode only.
-- Item detail view: `#ver-<id>` opens it (shareable link).
+- Item detail view: `#ver-<id>` opens it (shareable link). In editor mode, `removePick` (trash button on each
+  option) asks with `promptBox` and redraws the view in place with `refreshDetail`.
 - Test locally: `python3 -m http.server 8765`, open `http://localhost:8765/?demo`.

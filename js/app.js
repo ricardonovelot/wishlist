@@ -280,6 +280,35 @@ function confirmBox({ title, body, ok = 'Aceptar', cancel = 'Cancelar', danger =
   });
 }
 
+/** confirmBox with one optional text field. Resolves to the text ('' if left empty), or null if cancelled. */
+function promptBox({ title, body, label, help = '', placeholder = '', ok = 'Aceptar', cancel = 'Cancelar', danger = false }) {
+  return new Promise((resolve) => {
+    // Cancel is not a submit button, so Enter in the field means OK.
+    dlgConfirm.innerHTML = `
+      <form method="dialog" class="form confirm">
+        <h2>${esc(title)}</h2>
+        ${body ? `<p>${body}</p>` : ''}
+        <label>${esc(label)}
+          <input name="text" maxlength="300" autocomplete="off" placeholder="${esc(placeholder)}">
+          ${help ? `<small>${esc(help)}</small>` : ''}
+        </label>
+        <footer>
+          <button type="button" class="btn ghost" data-cancel>${esc(cancel)}</button>
+          <button class="btn ${danger ? 'danger' : 'primary'}" value="yes" autofocus>${esc(ok)}</button>
+        </footer>
+      </form>`;
+    const form = $('form', dlgConfirm);
+    $('[data-cancel]', form).addEventListener('click', () => dlgConfirm.close('no'));
+    dlgConfirm.returnValue = '';
+    dlgConfirm.showModal();
+    dlgConfirm.addEventListener(
+      'close',
+      () => resolve(dlgConfirm.returnValue === 'yes' ? form.elements.text.value.trim() : null),
+      { once: true },
+    );
+  });
+}
+
 /* ------------------------------------------------------------------ render */
 
 function renderAll() {
@@ -553,11 +582,25 @@ function renderFooter() {
 function openDetail(id) {
   const x = findItem(id);
   if (!x) return;
+  openDialog(detailHtml(x), { dismissable: true, className: 'wide', onClose: clearDetailHash });
+  history.replaceState(null, '', `${location.pathname}${location.search}#ver-${id}`);
+}
+
+/** Redraws the open detail view after a change, where it was scrolled to. */
+function refreshDetail(id) {
+  const x = findItem(id);
+  if (!x || !dlg.open || dlg.querySelector('.detail')?.dataset.id !== id) return;
+  const top = dlg.scrollTop;
+  dlg.innerHTML = detailHtml(x);
+  hydrateImages(dlg);
+  dlg.scrollTop = top;
+}
+
+function detailHtml(x) {
   const rank = x.archived ? 0 : state.data.items.filter((i) => !i.archived).indexOf(x) + 1;
   const guest = isGuest();
   const r = guest ? state.reservations.get(x.id) : null;
-  openDialog(
-    `<div class="detail">
+  return `<div class="detail" data-id="${esc(x.id)}">
       <header class="detail-head">
         <div class="detail-media">${imgHtml(coverImage(x), '🎁')}</div>
         <div class="detail-title">
@@ -589,10 +632,7 @@ function openDetail(id) {
       }
       ${x.picks.length || x.research?.summary ? researchHtml(x) : ''}
       ${guest ? `<div class="detail-foot">${reserveFoot(x, r)}${r?.opt ? `<p class="tiny muted">Opción: ${esc(r.opt)}</p>` : ''}</div>` : ''}
-    </div>`,
-    { dismissable: true, className: 'wide', onClose: clearDetailHash },
-  );
-  history.replaceState(null, '', `${location.pathname}${location.search}#ver-${id}`);
+    </div>`;
 }
 
 function clearDetailHash() {
@@ -602,20 +642,30 @@ function clearDetailHash() {
 function picksHtml(x) {
   return `<section class="detail-sec">
       <h3>${ic('sparkle')} Opciones investigadas con IA</h3>
-      <div class="picks">${sortedPicks(x).map(pickHtml).join('')}</div>
+      <div class="picks">${sortedPicks(x)
+        .map((p) => pickHtml(p, x))
+        .join('')}</div>
     </section>`;
 }
 
-function pickHtml(p) {
+function pickHtml(p, x) {
   const url = normUrl(p.url);
   const store = (p.store || '').trim() || (url ? hostLabel(url) : '');
   const name = url
     ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(p.name)}</a>`
     : esc(p.name);
+  // Editor mode: a button to drop an unwanted option. It finds the pick by its place in `picks` and its name.
+  const del = state.owner
+    ? `<button type="button" class="pick-del" data-action="remove-pick" data-id="${esc(x.id)}" data-pick="${x.picks.indexOf(
+        p,
+      )}" data-name="${esc(p.name)}" title="Quitar esta opción" aria-label="Quitar esta opción: ${esc(p.name)}">${ic(
+        'trash',
+      )}</button>`
+    : '';
   return `<article class="pick">
       ${normImage(p.image) ? `<div class="pick-media">${imgHtml(p.image, '🎁')}</div>` : ''}
       <div class="pick-body">
-        <span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span>
+        <div class="pick-top"><span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span>${del}</div>
         <h4>${name}</h4>
         <div class="pick-meta">${[isNum(p.price) ? `<strong>${fmtPrice(p.price, pickCur(p))}</strong>` : '', esc(store)]
           .filter(Boolean)
@@ -1561,9 +1611,9 @@ function researchFieldsetHtml(x, isNew) {
     </fieldset>`;
 }
 
-function pickEditHtml(p) {
+function pickEditHtml(p, i) {
   const v = (k) => esc(p[k] ?? '');
-  return `<details class="pick-edit">
+  return `<details class="pick-edit" data-i="${i}">
       <summary><span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span> <span class="pick-sum">${esc(
         p.name,
       )}</span></summary>
@@ -1603,7 +1653,12 @@ function wireResearch(form, isNew) {
   });
   form.addEventListener('click', (e) => {
     const del = e.target.closest('[data-del-pick]');
-    if (del) del.closest('.pick-edit').remove();
+    if (del) {
+      // Remember which original options were dropped, for `removedPicks` on save.
+      const pe = del.closest('.pick-edit');
+      form.dataset.dropped = [form.dataset.dropped, pe.dataset.i].filter(Boolean).join(',');
+      pe.remove();
+    }
     if (e.target.closest('[data-clear-research]')) {
       form.dataset.clearResearch = '1';
       $('[data-picks]', form)?.remove();
@@ -1734,6 +1789,15 @@ function openItemForm(id) {
       return showFormError(`No se pudo subir la foto: ${ghErrorText(err)}.`);
     }
     const picks = readPicks(form);
+    // The form lists the options in sortedPicks order, so data-i points into that order.
+    const dropped = it
+      ? (form.dataset.dropped || '')
+          .split(',')
+          .filter(Boolean)
+          .map((i) => sortedPicks(it)[Number(i)])
+          .filter(Boolean)
+          .map((p) => removedRecord(p))
+      : [];
     const fields = {
       title,
       price,
@@ -1751,6 +1815,7 @@ function openItemForm(id) {
         const x = d.items.find((i) => i.id === itemId);
         if (!x) return;
         Object.assign(x, fields);
+        if (dropped.length) x.removedPicks = addRemoved(x.removedPicks, dropped);
         if (position && !x.archived) d.items = placeActive(d.items, x, position);
       }, `Editar: ${title}`);
       if (oldImage && oldImage !== image) cleanupImage(oldImage);
@@ -1875,6 +1940,63 @@ async function deleteItem(id) {
   cleanupImage(it.image);
   // Clear a possible "separado" mark without reading it, so nothing is revealed.
   reservations.release(id).catch(() => {});
+}
+
+/* Options the owner removes stay listed in the item's `removedPicks`, with an optional reason,
+   so Claude learns from them and never suggests them again. The site never shows that list. */
+
+const removedRecord = (p, reason = '') => ({
+  name: p.name,
+  ...(p.store ? { store: p.store } : {}),
+  ...(p.url ? { url: p.url } : {}),
+  ...(isNum(p.price) ? { price: p.price } : {}),
+  ...(p.currency ? { currency: p.currency } : {}),
+  tier: p.tier,
+  ...(reason ? { reason } : {}),
+  at: today(),
+});
+
+/** Adds records to a `removedPicks` list, skipping any already there (a save can run twice). */
+function addRemoved(list, recs) {
+  const out = Array.isArray(list) ? [...list] : [];
+  for (const r of recs) if (!out.some((o) => o.name === r.name && o.at === r.at)) out.push(r);
+  return out;
+}
+
+async function removePick(id, el) {
+  const x = findItem(id);
+  if (!x) return;
+  const idx = Number(el.dataset.pick);
+  const p = x.picks[idx]?.name === el.dataset.name ? x.picks[idx] : x.picks.find((q) => q.name === el.dataset.name);
+  if (!p) return refreshDetail(id); // the list changed meanwhile
+  const r = x.research;
+  const dropsResearch =
+    x.picks.length === 1 && r && r.status !== 'pending' && (r.summary || r.guide?.length || r.sources?.length);
+  const reason = await promptBox({
+    title: '¿Quitar esta opción?',
+    body: `<strong>${esc(p.name)}</strong> dejará de aparecer en «${esc(x.title)}».${
+      dropsResearch ? ' Es la última opción: también se quita la explicación de cómo se eligió.' : ''
+    }`,
+    label: '¿Por qué? (opcional)',
+    help: 'No se muestra en la lista. Ayuda a Claude a entender tus gustos y a no sugerirla otra vez.',
+    placeholder: 'Ej. muy cara, no me gusta el color…',
+    ok: 'Quitar',
+    danger: true,
+  });
+  if (reason === null) return;
+  const rec = removedRecord(p, reason);
+  const same = (q) => q.name === p.name && (q.url || '') === (p.url || '') && (q.store || '') === (p.store || '');
+  mutate((d) => {
+    const it = d.items.find((i) => i.id === id);
+    const k = it ? it.picks.findIndex(same) : -1;
+    if (k < 0) return; // already gone (e.g. saved before, or Claude changed the options)
+    it.picks.splice(k, 1);
+    it.removedPicks = addRemoved(it.removedPicks, [rec]);
+    // The summary, guide and sources describe the options; with none left they would only confuse.
+    if (!it.picks.length && it.research?.status !== 'pending') it.research = null;
+  }, `Quitar opción: ${p.name} (${x.title})`);
+  refreshDetail(id);
+  toast('Opción quitada.');
 }
 
 /* ------------------------------------------------------------------ owner: reveal reservations on purpose */
@@ -2005,6 +2127,7 @@ const ACTIONS = {
   'archive-item': archiveItem,
   'restore-item': restoreItem,
   'delete-item': deleteItem,
+  'remove-pick': removePick,
   reserve: openReserve,
   release(id) {
     if (dlg.open) dlg.close();
