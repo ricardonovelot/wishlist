@@ -82,16 +82,20 @@ const TIERS = {
 };
 const TIER_ORDER = Object.keys(TIERS);
 
+/** Options in the order they are shown: by tier, unless the owner set an order of their own (`picksOrder`). */
 function sortedPicks(x) {
+  if (x.picksOrder === 'owner') return [...(x.picks || [])];
   return [...(x.picks || [])].sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
 }
+/** Identifies an option across saves, the same way removing one does: name, link and store. */
+const pickKey = (p) => JSON.stringify([p.name, p.url || '', p.store || '']);
 
 // A pick's price may be in another currency (an import shop); those never mix with the list's own.
 const listCur = () => S().currency || 'MXN';
 const pickCur = (p) => p.currency || listCur();
 const localPicks = (x) => (x.picks || []).filter((p) => isNum(p.price) && pickCur(p) === listCur());
 
-/** Price used to sort: the owner's price, else the top pick, else the cheapest pick (list currency only). */
+/** Price used to sort: the owner's price, else the first option shown, else the cheapest (list currency only). */
 function priceOf(x) {
   if (isNum(x.price)) return x.price;
   const top = sortedPicks(x)[0];
@@ -138,6 +142,7 @@ function normalize(d) {
       p.currency = /^[A-Z]{3}$/.test(p.currency || '') ? p.currency : '';
       p.links = Array.isArray(p.links) ? p.links.filter((l) => l && l.url) : [];
     }
+    if (x.picksOrder !== 'owner' || !x.picks.length) delete x.picksOrder;
     if (typeof x.note !== 'string') delete x.note; // owner-only context for research; never rendered
     if (x.research && typeof x.research !== 'object') x.research = null;
     if (x.research)
@@ -583,6 +588,7 @@ function openDetail(id) {
   const x = findItem(id);
   if (!x) return;
   openDialog(detailHtml(x), { dismissable: true, className: 'wide', onClose: clearDetailHash });
+  initPickSort();
   history.replaceState(null, '', `${location.pathname}${location.search}#ver-${id}`);
 }
 
@@ -593,6 +599,7 @@ function refreshDetail(id) {
   const top = dlg.scrollTop;
   dlg.innerHTML = detailHtml(x);
   hydrateImages(dlg);
+  initPickSort();
   dlg.scrollTop = top;
 }
 
@@ -643,18 +650,25 @@ function picksHtml(x) {
   return `<section class="detail-sec">
       <h3>${ic('sparkle')} Opciones investigadas con IA</h3>
       <div class="picks">${sortedPicks(x)
-        .map((p) => pickHtml(p, x))
+        .map((p, i, all) => pickHtml(p, x, `${i + 1} de ${all.length}`))
         .join('')}</div>
     </section>`;
 }
 
-function pickHtml(p, x) {
+function pickHtml(p, x, place = '') {
   const url = normUrl(p.url);
   const store = (p.store || '').trim() || (url ? hostLabel(url) : '');
   const name = url
     ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(p.name)}</a>`
     : esc(p.name);
-  // Editor mode: a button to drop an unwanted option. It finds the pick by its place in `picks` and its name.
+  // Editor mode: a handle to drag the option (or move it with the arrow keys), and a button to drop it.
+  // Removing finds the pick by its place in `picks` and its name.
+  const drag =
+    state.owner && x.picks.length > 1
+      ? `<button type="button" class="pick-drag" title="Arrastra para cambiar el orden" aria-label="Mover ${esc(
+          p.name,
+        )} (lugar ${place}). Usa las flechas arriba y abajo.">${ic('grip')}</button>`
+      : '';
   const del = state.owner
     ? `<button type="button" class="pick-del" data-action="remove-pick" data-id="${esc(x.id)}" data-pick="${x.picks.indexOf(
         p,
@@ -662,10 +676,12 @@ function pickHtml(p, x) {
         'trash',
       )}</button>`
     : '';
-  return `<article class="pick">
+  return `<article class="pick"${state.owner ? ` data-key="${esc(pickKey(p))}"` : ''}>
       ${normImage(p.image) ? `<div class="pick-media">${imgHtml(p.image, '🎁')}</div>` : ''}
       <div class="pick-body">
-        <div class="pick-top"><span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span>${del}</div>
+        <div class="pick-top"><span class="tier tier-${esc(p.tier)}">${esc(TIERS[p.tier])}</span>${
+          state.owner ? `<span class="pick-tools">${drag}${del}</span>` : ''
+        }</div>
         <h4>${name}</h4>
         <div class="pick-meta">${[isNum(p.price) ? `<strong>${fmtPrice(p.price, pickCur(p))}</strong>` : '', esc(store)]
           .filter(Boolean)
@@ -786,6 +802,75 @@ function reorder(ids) {
     'Cambiar prioridades',
     { debounce: true },
   );
+}
+
+/* In the detail view the owner can also put the researched options in their own order:
+   drag the handle, or focus it and use the arrow keys. */
+
+let pickSort = null; // one at a time: the detail view is redrawn after each change
+
+function initPickSort() {
+  pickSort?.destroy();
+  pickSort = null;
+  const list = $('.detail .picks', dlg);
+  if (!list || !state.owner || !$('.pick-drag', list)) return;
+  if (!window.Sortable) {
+    loadSortable().then((ok) => ok && list.isConnected && !pickSort && initPickSort());
+    return;
+  }
+  pickSort = window.Sortable.create(list, {
+    handle: '.pick-drag',
+    draggable: '.pick',
+    animation: 160,
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    onEnd(e) {
+      if (e.oldIndex === e.newIndex) return;
+      const id = list.closest('.detail').dataset.id;
+      const keys = $$(':scope > .pick', list).map((el) => el.dataset.key);
+      setTimeout(() => reorderPicks(id, keys)); // let Sortable finish before the view is redrawn
+    },
+  });
+}
+
+/** Saves the options in the order of `keys` (see pickKey); options not listed keep their place after them. */
+function reorderPicks(id, keys) {
+  const x = findItem(id);
+  if (!x) return;
+  mutate(
+    (d) => {
+      const it = d.items.find((i) => i.id === id);
+      if (!it) return;
+      const rest = [...it.picks];
+      const moved = [];
+      for (const k of keys) {
+        const j = rest.findIndex((p) => pickKey(p) === k);
+        if (j >= 0) moved.push(...rest.splice(j, 1));
+      }
+      if (!moved.length) return; // Claude replaced the options meanwhile
+      it.picks = [...moved, ...rest];
+      it.picksOrder = 'owner';
+    },
+    `Ordenar opciones: ${x.title}`,
+    { debounce: true },
+  );
+  refreshDetail(id);
+}
+
+/** Arrow keys on a handle: moves that option one place up (-1) or down (1) and keeps the focus on it. */
+function movePick(handle, step) {
+  const el = handle.closest('.pick');
+  const id = handle.closest('.detail')?.dataset.id;
+  const els = $$(':scope > .pick', el?.parentElement);
+  const i = els.indexOf(el);
+  const j = i + step;
+  if (!id || i < 0 || j < 0 || j >= els.length) return;
+  const keys = els.map((p) => p.dataset.key);
+  [keys[i], keys[j]] = [keys[j], keys[i]];
+  reorderPicks(id, keys);
+  const moved = $$('.detail .pick', dlg).find((p) => p.dataset.key === el.dataset.key);
+  $('.pick-drag', moved)?.focus();
+  moved?.scrollIntoView({ block: 'nearest' });
 }
 
 /** Puts an item at 1-based position `pos` among the active (not archived) items. */
@@ -1660,7 +1745,8 @@ function wireResearch(form, isNew) {
       pe.remove();
     }
     if (e.target.closest('[data-clear-research]')) {
-      form.dataset.clearResearch = '1';
+      // Not `clearResearch`: as data-clear-research on the form it would match every later click inside it.
+      form.dataset.researchCleared = '1';
       $('[data-picks]', form)?.remove();
       e.target.closest('.row-btns').innerHTML = '<span class="tiny muted">Se quitará al guardar.</span>';
     }
@@ -1704,7 +1790,7 @@ function readPicks(form) {
 }
 
 function researchFromForm(form, x, picks) {
-  const prev = form.dataset.clearResearch ? null : x?.research || null;
+  const prev = form.dataset.researchCleared ? null : x?.research || null;
   if (form.elements.askResearch.checked) return { ...(prev || {}), status: 'pending', requestedAt: today() };
   if (!prev) return null;
   if (prev.status === 'pending') return picks.length || prev.summary ? { ...prev, status: 'done' } : null;
@@ -1815,6 +1901,7 @@ function openItemForm(id) {
         const x = d.items.find((i) => i.id === itemId);
         if (!x) return;
         Object.assign(x, fields);
+        if (!x.picks.length) delete x.picksOrder;
         if (dropped.length) x.removedPicks = addRemoved(x.removedPicks, dropped);
         if (position && !x.archived) d.items = placeActive(d.items, x, position);
       }, `Editar: ${title}`);
@@ -1992,6 +2079,7 @@ async function removePick(id, el) {
     if (k < 0) return; // already gone (e.g. saved before, or Claude changed the options)
     it.picks.splice(k, 1);
     it.removedPicks = addRemoved(it.removedPicks, [rec]);
+    if (!it.picks.length) delete it.picksOrder;
     // The summary, guide and sources describe the options; with none left they would only confuse.
     if (!it.picks.length && it.research?.status !== 'pending') it.research = null;
   }, `Quitar opción: ${p.name} (${x.title})`);
@@ -2159,6 +2247,13 @@ function bindEvents() {
     if (!fn) return;
     e.preventDefault();
     fn(el.dataset.id, el);
+  });
+  // Editor mode: the arrow keys move a researched option while its drag handle has the focus.
+  document.addEventListener('keydown', (e) => {
+    const h = e.target.closest?.('.pick-drag');
+    if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    movePick(h, e.key === 'ArrowUp' ? -1 : 1);
   });
   document.addEventListener('change', (e) => {
     if (e.target.matches('[data-action="show-reserved"]')) {

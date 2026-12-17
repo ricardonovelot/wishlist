@@ -341,10 +341,14 @@ dialog.wide { width: min(760px, calc(100vw - 24px)); }
 .pick-body { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
 .pick-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* Editor mode only: quiet, and the negative margins keep the row as tall as the tier label. */
-.pick-del {
-  flex: none; width: 34px; height: 34px; margin: -8px -8px -8px 0; border: 0; border-radius: 999px;
+.pick-tools { flex: none; display: inline-flex; margin: -8px -8px -8px 0; }
+.pick-drag, .pick-del {
+  flex: none; width: 34px; height: 34px; border: 0; border-radius: 999px;
   display: inline-grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer;
 }
+.pick-drag { cursor: grab; touch-action: none; }
+.pick-drag:active { cursor: grabbing; }
+.pick-drag:hover, .pick-drag:focus-visible { background: var(--surface-2); color: var(--ink); }
 .pick-del:hover, .pick-del:focus-visible { background: var(--surface-2); color: var(--danger); }
 .pick-body h4 { margin: 0; font-size: 1.05rem; line-height: 1.3; }
 .pick-body h4 a { color: inherit; text-decoration: none; }

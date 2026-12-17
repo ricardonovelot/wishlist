@@ -36,7 +36,8 @@ Item shape (`items` array; **array order = priority**, first = most wanted; arch
   "archived": false,           // true = "ya lo tengo": hidden from guests
   "picks": [],                 // researched options, see below
   "research": null,            // see below
-  "removedPicks": []           // only if the owner removed options on the site; see «Options the owner removes»
+  "removedPicks": [],          // only if the owner removed options on the site; see «Options the owner removes»
+  "picksOrder": "owner"        // only if the owner reordered the options on the site; see «Options the owner reorders»
 }
 ```
 
@@ -50,7 +51,7 @@ or how they live («para fingerpicking», «no sé si…», «los míos son del 
 Leave `comment` empty rather than fill it with context. (The owner asked for this on 2026-12-13.)
 
 `price` is the owner's own price. Leave it `null` when there are picks: the site shows the picks' price range
-and sorts by the top pick's price.
+and sorts by the price of the first option shown (the `top`, unless the owner reordered them).
 Exception: when the owner gave their own product (in `links`) and asked for other suggestions, keep its price
 in `price` (in `settings.currency`) and add the picks as alternatives with no `top` tier: the owner's choice is the main one.
 
@@ -126,6 +127,18 @@ Removing the last option also clears `research`, unless it is `pending`.
   one; with none, at most a dated guess in «Por confirmar»). Fix a `summary` or `guide` that still mentions the option.
   If the `top` went, tell the owner and propose a new research instead of promoting another option yourself.
   Then set `noted` and commit it with your other changes. Never delete records.
+
+### Options the owner reorders
+
+In editor mode each option in the detail view also has a drag handle (⠿); with the handle focused, the arrow keys
+move it too (the owner asked for this on 2026-12-17). The site then saves `picks` in the new order, sets
+`"picksOrder": "owner"` and commits `Ordenar opciones: <item>`. With that flag the site shows the options in array
+order, for guests too, and uses the first one for the card photo and the price sort; tiers keep their labels.
+Without it, options show by tier (top, budget, upgrade, alt), whatever their order in the array.
+
+- Keep the owner's order when you edit picks. Add new picks at the end, and never reorder them yourself.
+- A new research that replaces all the options drops `picksOrder` (it no longer fits); tell the owner.
+- What the owner put first says what they value: note it in `perfil.md` («Por confirmar», dated).
 
 ## Researching (“investiga Japan Donabe”, “investiga lo pendiente”)
 
@@ -205,5 +218,6 @@ what changed. Done questions stay in the file; the site shows them under «Ya re
 - `scripts/setup-key.mjs`: owner runs it to store a new token.
 - `demo/list.json`, `demo/preguntas.json`: sample data for demo mode only.
 - Item detail view: `#ver-<id>` opens it (shareable link). In editor mode, `removePick` (trash button on each
-  option) asks with `promptBox` and redraws the view in place with `refreshDetail`.
+  option) asks with `promptBox` and redraws the view in place with `refreshDetail`. `initPickSort` (drag handle) and
+  `movePick` (arrow keys) reorder options through `reorderPicks`, which matches them by `pickKey` (name, url, store).
 - Test locally: `python3 -m http.server 8765`, open `http://localhost:8765/?demo`.
