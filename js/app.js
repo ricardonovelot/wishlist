@@ -160,7 +160,9 @@ function activeItems() {
 
 function fmtPrice(n, cur = listCur()) {
   if (cur !== listCur()) {
-    const num = new Intl.NumberFormat(S().locale || 'es-MX', { maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
+    // Cents always with two digits: EUR 35.90, not EUR 35.9.
+    const dec = Number.isInteger(n) ? 0 : 2;
+    const num = new Intl.NumberFormat(S().locale || 'es-MX', { minimumFractionDigits: dec, maximumFractionDigits: dec }).format(n);
     return cur === 'USD' ? `US$${num}` : `${cur} ${num}`;
   }
   try {
