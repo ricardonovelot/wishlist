@@ -1,10 +1,7 @@
-import { DATA } from './config.js';
+import { DATA, DEMO } from './config.js';
 import { $, $$, esc, normUrl, normImage, hostLabel, uid, today, LS, hashPassword, sleep } from './util.js';
-import { createStore } from './store.js';
+import { createStore, takeEarlyList } from './store.js';
 import { createReservations } from './reservations.js';
-
-const DEMO =
-  ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
 
 const DEFAULT_SETTINGS = {
   title: 'Lista de deseos',
@@ -182,12 +179,50 @@ function isNew(it) {
   return days >= 0 && days <= 21;
 }
 
+// Store photos are often full size (up to 700 KB) for a box of 200 px on a phone. Where the store's
+// image server can resize, ask for 600 px wide: sharp on phones, a tenth of the weight. One width
+// everywhere, so the card, the detail view and the options share one cached copy.
+const IMG_WIDTH = 600;
+
+function sizedImage(src, w = IMG_WIDTH) {
+  let u;
+  try {
+    u = new URL(src);
+  } catch {
+    return src;
+  }
+  const host = u.hostname;
+  const path = u.pathname;
+  if (host === 'cdn.shopify.com' || path.startsWith('/cdn/shop/')) {
+    // On a store's own domain, an old size in the name (_1200x1200) makes Shopify ignore width.
+    if (host !== 'cdn.shopify.com') u.pathname = path.replace(/_\d{2,}x\d{2,}(?=\.\w+$)/, '');
+    u.searchParams.set('width', w);
+  } else if (host === 'm.media-amazon.com' && /\._[\w,]+_\.\w+$/.test(path)) {
+    u.pathname = path.replace(/\._[\w,]+_\.(\w+)$/, `._AC_SL${w}_.$1`);
+  } else if (path.startsWith('/is/image/')) {
+    // Adobe Scene7, used by Newell (Ball) and L.L.Bean
+    u.searchParams.set('wid', w);
+    u.searchParams.delete('hei');
+  } else if (host === 'contents.mediadecathlon.com') {
+    u.searchParams.set('format', 'auto');
+    u.searchParams.set('f', `${w}x${w}`);
+  } else if (host.endsWith('vteximg.com.br') && /\/arquivos\/ids\/\d+(-\d+-\d+)?\//.test(path)) {
+    u.pathname = path.replace(/(\/arquivos\/ids\/\d+)(-\d+-\d+)?\//, `$1-${w}-${w}/`);
+  } else {
+    return src;
+  }
+  return u.href;
+}
+
 function imgHtml(src, ph) {
   const s = normImage(src);
   if (!s) return `<div class="ph" aria-hidden="true">${esc(ph)}</div>`;
   // Photos uploaded to the private data repo are loaded later by hydrateImages().
   if (/^images\//.test(s)) return `<img data-gh="${esc(s)}" data-ph="${esc(ph)}" alt="">`;
-  return `<img src="${esc(s)}" data-ph="${esc(ph)}" alt="" loading="lazy">`;
+  const small = /^https?:/.test(s) ? sizedImage(s) : s;
+  // If the smaller copy fails, the error handler tries the original (data-full) once.
+  const full = small !== s ? ` data-full="${esc(s)}"` : '';
+  return `<img src="${esc(small)}"${full} data-ph="${esc(ph)}" alt="" loading="lazy" decoding="async">`;
 }
 
 function hydrateImages(root = document) {
@@ -892,6 +927,11 @@ function placeActive(items, item, pos) {
 
 /* ------------------------------------------------------------------ saving */
 
+// The last list this device loaded (localStorage). The next visit shows it at once while the fresh
+// copy loads. After a local change (listTouched), a late fresh copy must not replace state.data:
+// saving already handles a file that changed elsewhere.
+const LIST_CACHE = 'listCache';
+let listTouched = false;
 let pendingOps = [];
 let failedOps = [];
 let pendingTimer = null;
@@ -903,6 +943,7 @@ let saving = false;
  * `fn` must be safe to run again on a fresh copy (used when someone else saved first).
  */
 function mutate(fn, message, { debounce = false } = {}) {
+  listTouched = true;
   fn(state.data);
   renderAll();
   pendingOps.push({ fn, message });
@@ -942,6 +983,7 @@ async function persist(ops) {
       renderAll();
     }
     failedOps = [];
+    if (!store.demo) LS.set(LIST_CACHE, { sha: state.sha, data: state.data });
     setStatus(pendingOps.length ? 'pending' : 'saved');
   } catch (e) {
     failedOps = [...failedOps, ...ops];
@@ -2267,12 +2309,18 @@ function bindEvents() {
   $('#archived').addEventListener('toggle', (e) => {
     state.archivedOpen = e.target.open;
   });
-  // Broken image: show the placeholder instead.
+  // Broken image: try the full-size original if this was a resized copy; then show the placeholder.
   document.addEventListener(
     'error',
     (e) => {
       const img = e.target;
       if (!(img instanceof HTMLImageElement) || !img.isConnected) return;
+      if (img.dataset.full) {
+        const full = img.dataset.full;
+        delete img.dataset.full;
+        img.src = full;
+        return;
+      }
       const ph = document.createElement('div');
       ph.className = 'ph';
       ph.textContent = img.dataset.ph || '🎁';
@@ -2316,41 +2364,63 @@ async function boot() {
   };
   const retry = '<button class="btn ghost sm" data-action="reload">Volver a intentar</button>';
   if (!store.ready) return stop('<p>🎁 La lista se está preparando. Vuelve en un rato.</p>');
-  try {
-    let r;
+
+  // Puts a list ({ data, sha }) on screen for the first time; false if it could not be drawn.
+  const start = (list) => {
     try {
-      r = await store.loadList();
+      state.data = normalize(list.data);
+      state.sha = list.sha;
+      if (isOwnerRemembered()) {
+        state.owner = true;
+        state.viewer = 'owner';
+        if (location.hash === '#preguntas') state.view = 'questions';
+      }
+      state.booted = true;
+      renderAll();
+    } catch (e) {
+      console.error(e);
+      state.booted = false;
+      return false;
+    }
+    document.body.classList.add('ready');
+    if (state.owner) loadQuestions();
+    if ((location.hash === '#admin' || location.hash === '#preguntas') && !state.owner) openLogin();
+    else if (location.hash.startsWith('#ver-')) openDetail(location.hash.slice(5));
+    refreshReservations();
+    return true;
+  };
+
+  // The copy saved on this device opens the list at once; the fresh copy replaces it below if it changed.
+  const cached = store.demo ? null : LS.get(LIST_CACHE);
+  if (cached?.data && cached.sha && !start(cached)) LS.del(LIST_CACHE); // saved by an older version, perhaps
+
+  let r;
+  try {
+    try {
+      r = await (takeEarlyList() || store.loadList());
     } catch (e) {
       // A dropped or slow connection often works on the second try; GitHub's own errors (4xx) don't.
       if (e.status) throw e;
       await sleep(1500);
       r = await store.loadList();
     }
-    state.data = normalize(r.data);
-    state.sha = r.sha;
   } catch (e) {
+    // With the saved copy on screen, say so quietly; without it there is nothing to show.
+    if (state.booted) return toast(`No se pudo actualizar la lista: ${ghErrorText(e)}.`);
     return stop(`<p>No se pudo cargar la lista: ${esc(ghErrorText(e))}.</p>${retry}`);
   }
-  if (isOwnerRemembered()) {
-    state.owner = true;
-    state.viewer = 'owner';
-    if (location.hash === '#preguntas') state.view = 'questions';
-  }
-  state.booted = true;
-  try {
+  if (!store.demo && !listTouched) LS.set(LIST_CACHE, { sha: r.sha, data: r.data });
+  if (!state.booted) {
+    if (!start(r)) stop(`<p>La lista no se pudo mostrar.</p>${retry}`);
+  } else if (r.sha !== state.sha && !listTouched) {
+    state.data = normalize(r.data);
+    state.sha = r.sha;
     renderAll();
-  } catch (e) {
-    console.error(e);
-    return stop(`<p>La lista no se pudo mostrar.</p>${retry}`);
+    // The open item, or a shared link (#ver-…) to one the saved copy didn't have yet.
+    const id = location.hash.startsWith('#ver-') ? location.hash.slice(5) : '';
+    if (id && dlg.open) refreshDetail(id);
+    else if (id) openDetail(id);
   }
-  document.body.classList.add('ready');
-  if (state.owner) loadQuestions();
-  if ((location.hash === '#admin' || location.hash === '#preguntas') && !state.owner) openLogin();
-  else if (location.hash.startsWith('#ver-')) {
-    const id = location.hash.slice(5);
-    openDetail(id);
-  }
-  refreshReservations();
 }
 
 boot();

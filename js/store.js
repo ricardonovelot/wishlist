@@ -15,6 +15,20 @@ function revealKey(key) {
   return new TextDecoder().decode(d.map((b, i) => b ^ k[i % k.length]));
 }
 
+// index.html asks for the list while app.js is still on its way (startListEarly), and app.js takes
+// that answer (takeEarlyList): on a first visit the list is the slowest part of opening the site.
+let early;
+export function startListEarly(data) {
+  if (early !== undefined || !revealKey(KEY)) return; // app.js started without it, or there is no key yet
+  early = createStore({ data }).loadList();
+  early.catch(() => {}); // app.js reports the error; this only avoids a console warning
+}
+export function takeEarlyList() {
+  const p = early || null;
+  early = null;
+  return p;
+}
+
 export function createStore({ data, demo }) {
   if (demo) return createDemoStore();
 
@@ -54,9 +68,22 @@ export function createStore({ data, demo }) {
     return res.status === 204 ? null : res;
   }
 
+  // The raw file, not the JSON wrapper with base64 content: a quarter less to download, and it also
+  // works past 1 MB, where the wrapper comes without content. The sha that the next save needs is
+  // the file's git blob id, computed here the way git does.
   async function getJson(path) {
-    const f = await (await api(`${contents(path)}?ref=${data.branch}`)).json();
-    return { text: b64DecodeUtf8(f.content), sha: f.sha };
+    const res = await api(`${contents(path)}?ref=${data.branch}`, { accept: 'application/vnd.github.raw' });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return { text: new TextDecoder().decode(bytes), sha: await blobSha(bytes) };
+  }
+
+  async function blobSha(bytes) {
+    const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+    const all = new Uint8Array(head.length + bytes.length);
+    all.set(head);
+    all.set(bytes, head.length);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-1', all));
+    return [...hash].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
   async function putFile(path, contentB64, sha, message) {

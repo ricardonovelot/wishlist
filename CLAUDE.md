@@ -212,7 +212,18 @@ what changed. Done questions stay in the file; the site shows them under «Ya re
 - Loading: `main` stays hidden until `body.ready`, so every start path must end in `renderAll()` or a message.
   Reads give up after 20 s and the list is retried once; an inline script in `index.html` offers a reload after
   25 s if the app never starts. SortableJS (CDN) loads on demand for the owner only: never put a blocking
-  third-party script before `js/app.js` (module scripts wait for `defer` scripts).
+  third-party script before `js/app.js` (module scripts wait for `defer` scripts and for stylesheets, which is why
+  the Google Fonts CSS loads with `media="print"` and swaps itself on).
+- Speed (a guest's phone on slow data was slow to open the site, 2026-12-19):
+  - `boot()` shows the copy of the list this device saved last time (`localStorage` `wl.listCache`, `{ sha, data }`)
+    and swaps in the fresh one when it arrives, only if its sha changed and nothing was edited meanwhile
+    (`listTouched`). `persist()` saves the copy after each save. Demo mode skips all this.
+  - An inline module in `index.html` starts the list read (`startListEarly`) while `app.js` is still downloading;
+    `boot()` takes it with `takeEarlyList()`. Every module has a `<link rel="modulepreload">` there: add new ones too.
+  - `getJson` reads files raw (GitHub sends contents uncompressed: raw is a quarter smaller than base64 JSON) and
+    computes the sha itself (SHA-1 of `blob <size>\0` + bytes, the git blob sha).
+  - `imgHtml` asks store image servers for 600 px wide photos (`sizedImage`: Shopify, Amazon, Scene7, Decathlon,
+    VTEX); some originals were 5000 px and 700 KB. If the small copy fails, the original is tried (`data-full`).
 - `js/reservations.js`: reserve/release with re-read and retry on conflicts.
 - Questions view (editor mode only): section «owner: Claude's questions» in `js/app.js`; `#preguntas` opens it.
 - `scripts/setup-key.mjs`: owner runs it to store a new token.
